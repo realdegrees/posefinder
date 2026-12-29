@@ -1,0 +1,10 @@
+{
+  "name": "Posefinder.Editor",
+  "rootNamespace": "Posefinder.Editor",
+  "references": ["Posefinder.Core", "Posefinder.Unity"],
+  "includePlatforms": ["Editor"],
+  "excludePlatforms": [],
+  "allowUnsafeCode": true,
+  "autoReferenced": true,
+  "noEngineReferences": false
+}

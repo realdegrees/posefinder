@@ -1,0 +1,21 @@
+bin/
+obj/
+*.user
+.vs/
+.idea/
+*.fbx
+*.uasset
+*.mmdb
+/local/
+# Captured clips and everything made from them stay out, wherever they lie.
+*.motion.json
+*.anim
+*.asset
+*.motionclip
+extracted.json
+/Captured/
+# The man and his torch are made by Tools~/Man.
+!/Samples~/Walking Man/Man/Man.fbx
+!/Samples~/Walking Man/Torch/Torch.fbx
+!/Samples~/Walking Man/Torch/Torch Poses.fbx
+__pycache__/

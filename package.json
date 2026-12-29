@@ -1,0 +1,39 @@
+{
+  "name": "com.realdegrees.posefinder",
+  "displayName": "Posefinder",
+  "version": "0.1.0",
+  "unity": "6000.0",
+  "description": "Motion matching for Unity: runtime pose search over a baked animation database, with per-body-part pose layering.",
+  "keywords": [
+    "animation",
+    "motion-matching",
+    "locomotion",
+    "humanoid",
+    "burst"
+  ],
+  "author": {
+    "name": "realdegrees",
+    "url": "https://github.com/realdegrees"
+  },
+  "license": "MIT",
+  "documentationUrl": "https://github.com/realdegrees/posefinder#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/realdegrees/posefinder.git"
+  },
+  "dependencies": {
+    "com.unity.burst": "1.8.0",
+    "com.unity.modules.animation": "1.0.0",
+    "com.unity.modules.imgui": "1.0.0",
+    "com.unity.modules.jsonserialize": "1.0.0",
+    "com.unity.modules.particlesystem": "1.0.0",
+    "com.unity.modules.physics": "1.0.0"
+  },
+  "samples": [
+    {
+      "displayName": "Walking Man",
+      "description": "Character with procedural locomotion, keyboard input, layered poses for carrying a torch, and an attack.",
+      "path": "Samples~/Walking Man"
+    }
+  ]
+}
