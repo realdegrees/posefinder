@@ -54,6 +54,8 @@ namespace Posefinder.Sample.Editor
             sun.color = new Color(0.62f, 0.72f, 0.95f);
             sun.intensity = 0.55f;
             sun.transform.rotation = Quaternion.Euler(42f, -75f, 0f);
+            // With the default bias the shadow starts beside the feet.
+            (sun.shadowBias, sun.shadowNormalBias) = (0.01f, 0.1f);
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
             RenderSettings.ambientLight = new Color(0.27f, 0.30f, 0.37f);
             Camera.main!.fieldOfView = 36f;

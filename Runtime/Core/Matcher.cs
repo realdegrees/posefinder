@@ -44,6 +44,31 @@ namespace Posefinder
             Events = events;
         }
 
+        /// <summary>Root movement of a clip from one frame to another. A looping clip continues at its start, any other clip stops at its ends.</summary>
+        /// <param name="from">Frame in the database.</param>
+        /// <param name="frames">Number of frames ahead, or back if it is negative.</param>
+        public RootPose Movement(in ClipRange clip, float from, float frames)
+        {
+            int first = clip.Start, last = clip.End - 1, length = last - first;
+            float to = from + frames;
+            RootPose start = At(Math.Clamp(from, first, last));
+            if (!clip.Loops || length <= 0 || to >= first && to <= last) return start.To(At(Math.Clamp(to, first, last)));
+            bool ahead = to > last;
+            int leave = ahead ? last : first, enter = ahead ? first : last;
+            RootPose way = start.To(Root[leave]), lap = Root[enter].To(Root[leave]);
+            for (to += ahead ? -length : length; to > last || to < first; to += ahead ? -length : length) way = way.Then(lap);
+            return way.Then(Root[enter].To(At(to)));
+        }
+
+        RootPose At(float frame)
+        {
+            int a = (int)frame;
+            float t = frame - a;
+            if (t <= 0f) return Root[a];
+            RootPose from = Root[a], to = Root[a + 1];
+            return new RootPose(Vector3.Lerp(from.Position, to.Position, t), from.Yaw + MathF.IEEERemainder(to.Yaw - from.Yaw, 2f * MathF.PI) * t);
+        }
+
         /// <summary>Horizontal root velocity of a clip at a frame in character space, in metres per second.</summary>
         public Vector2 Velocity(int frame) => Velocity(frame, Database.Clips[Database.ClipAt(frame)]);
 
@@ -119,6 +144,8 @@ namespace Posefinder
         TagFilter _playFilter;
         /// <summary>Whether a clip selected by the game is playing. No searches are executed meanwhile.</summary>
         public bool IsHeld => _heldUntil >= 0;
+        /// <summary>Last frame of a clip selected by the game, or -1.</summary>
+        public int HeldUntil => _heldUntil;
         public SearchResult LastResult { get; private set; }
         /// <summary>Query of the last search, for debugging.</summary>
         public float[] LastQuery { get; private set; } = Array.Empty<float>();

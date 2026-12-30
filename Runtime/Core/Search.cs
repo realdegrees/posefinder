@@ -26,6 +26,8 @@ namespace Posefinder
         public ulong None;
 
         public readonly bool Allows(ulong tags) => (tags & All) == All && (tags & None) == 0 && (Any == 0 || (tags & Any) != 0);
+        /// <summary>Whether every frame that meets the condition has one of the tags.</summary>
+        public readonly bool Requires(ulong tags) => (All & tags) != 0 || Any != 0 && (Any & ~tags) == 0;
     }
 
     /// <summary>Unmanaged view of a <see cref="Database"/> for jobs. The creator is responsible for the lifetime of the memory.</summary>

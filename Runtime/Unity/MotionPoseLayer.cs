@@ -448,8 +448,7 @@ namespace Posefinder.Unity
                 if (!string.IsNullOrWhiteSpace(_basePoses[i].Tags))
                 {
                     _hasTags = true;
-                    foreach (string tag in _basePoses[i].Tags.Split(','))
-                        if (_conditionsOf != null && _conditionsOf.HasTag(tag.Trim())) condition.AnyTag |= _conditionsOf.Tags(tag.Trim());
+                    if (_conditionsOf != null) condition.AnyTag = _conditionsOf.AnyTag(_basePoses[i].Tags);
                     condition.Never = condition.AnyTag == 0;
                 }
                 _conditions[i] = condition;
@@ -673,7 +672,7 @@ namespace Posefinder.Unity
 
         void Turn(bool turned, float dt)
         {
-            if (!turned || _character.IsPlaying)
+            if (!turned || _character.IsPlaying || !_character.Applies(MotionFeature.HipTwist))
             {
                 _waist.Reset();
                 // Returns to the facing of the character with the half-life of the pelvis.

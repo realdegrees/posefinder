@@ -5,13 +5,13 @@ namespace Posefinder.Tests;
 
 public class AirborneTests
 {
-    const ulong Airborne = 1, Heavy = 2;
+    const ulong Airborne = 1, Heavy = 2, Crash = 4, Armed = 8;
     const float Rate = 30f;
 
     /// <summary>A clip that is on the ground outside of the given frames, with a constant speed and a parabola in the air.</summary>
-    static (Clip clip, byte[] contacts) Clip(string name, float speed, int frames, int leaves, int lands, float up, bool heavy = false)
+    static (Clip clip, byte[] contacts) Clip(string name, float speed, int frames, int leaves, int lands, float up, bool heavy = false, ulong tags = 0)
     {
-        Clip walk = Made.Walk(name, speed, frames: frames, tags: new[] { new TagRange(Airborne | (heavy ? Heavy : 0), 0, frames - 1) });
+        Clip walk = Made.Walk(name, speed, frames: frames, tags: new[] { new TagRange(Airborne | (heavy ? Heavy : 0) | tags, 0, frames - 1) });
         var contacts = new byte[frames];
         for (int i = 0; i < frames; i++)
         {
@@ -55,9 +55,32 @@ public class AirborneTests
     public void Landing_is_selected_by_impact_and_velocity(bool heavy, float speed, string expected)
     {
         AirbornePlanner planner = Planner(out _, All);
-        Assert.That(planner.PlanLanding(heavy, new Vector2(0f, speed), -1, 0f, 1f, out int index, out int frame), Is.True);
+        Assert.That(planner.PlanLanding(heavy ? 1 : 0, new Vector2(0f, speed), -1, 0f, 1f, out int index, out int frame), Is.True);
         Assert.That(Name(planner, index), Is.EqualTo(expected));
         Assert.That(frame, Is.EqualTo(planner.Clips[index].Landing));
+    }
+
+    [TestCase(0, "light"), TestCase(1, "heavy"), TestCase(2, "crash"), TestCase(3, "crash")]
+    public void Any_number_of_impacts_is_possible(int impact, string expected)
+    {
+        Planner(out MotionData data, Clip("light", 4f, 70, 0, 20, 0f), Clip("heavy", 4f, 70, 0, 20, 0f, true), Clip("crash", 4f, 70, 0, 20, 0f, tags: Crash));
+        var planner = new AirbornePlanner(data, Airborne, Heavy, Crash, 0);
+        Assert.That(planner.PlanLanding(impact, new Vector2(0f, 4f), -1, 0f, 1f, out int index, out _), Is.True);
+        Assert.That(Name(planner, index), Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void Filter_prefers_other_clips_where_they_exist()
+    {
+        AirbornePlanner planner = Planner(out _, All.Append(Clip("jump armed", 1.5f, 60, 10, 60, 5f, tags: Armed)).Append(Clip("fall armed", 0f, 60, 0, 60, 0f, tags: Armed)).ToArray());
+        planner.Filter = new TagFilter { All = Armed };
+        Assert.That(Name(planner, planner.PickTakeoff(true, new Vector2(0f, 4f), -1, 1f)), Is.EqualTo("jump armed"));
+        Assert.That(Name(planner, planner.PickTakeoff(false, new Vector2(0f, 4f), -1, 1f)), Is.EqualTo("step off"), "there is no armed one");
+        Assert.That(Name(planner, planner.PickFall()), Is.EqualTo("fall armed"));
+        Assert.That(planner.PlanLanding(0, new Vector2(0f, 4f), -1, 0f, 1f, out int index, out _), Is.True);
+        Assert.That(Name(planner, index), Is.EqualTo("land running"));
+        planner.Filter = new TagFilter { None = Armed };
+        Assert.That(Name(planner, planner.PickTakeoff(true, new Vector2(0f, 1f), -1, 1f)), Is.EqualTo("jump walking"));
     }
 
     [Test]
@@ -69,7 +92,7 @@ public class AirborneTests
         for (int i = 0; i < (int)(duration * Rate); i++)
         {
             float remaining = duration - i / Rate;
-            if (!planner.PlanLanding(false, new Vector2(0f, 4f), jump.Takeoff + i, remaining, 1f, out int index, out int frame)) continue;
+            if (!planner.PlanLanding(0, new Vector2(0f, 4f), jump.Takeoff + i, remaining, 1f, out int index, out int frame)) continue;
             Assert.That((planner.Clips[index].Landing - frame) / Rate, Is.EqualTo(remaining).Within(0.5f / Rate + 1e-4f));
             Assert.That(remaining, Is.GreaterThanOrEqualTo(0.1f - 1f / Rate));
             return;
@@ -79,7 +102,7 @@ public class AirborneTests
 
     [Test]
     public void Plan_fails_without_landing_clips()
-        => Assert.That(Planner(out _, All[0]).PlanLanding(false, default, -1, 0f, 1f, out _, out _), Is.False);
+        => Assert.That(Planner(out _, All[0]).PlanLanding(0, default, -1, 0f, 1f, out _, out _), Is.False);
 
     [TestCase(0f, 5f, 1f), TestCase(5f, 0f, 1f), TestCase(0f, 0f, 0f)]
     public void Time_to_landing_follows_free_fall(float height, float velocity, float expected)

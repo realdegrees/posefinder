@@ -163,14 +163,9 @@ namespace Posefinder.Unity
             float* ball = pose + PoseLayout.Balls + side * 3;
             var local = new System.Numerics.Vector3(at[0], at[1], at[2]) * now.Size;
             System.Numerics.Vector3 fitted = now.Body.ToWorldPoint(local);
-            if (!now.LockFeet)
-            {
-                hold.Reset();
-                return fitted.ToUnity();
-            }
             // The ball of the foot is locked, which allows the heel to rise.
             System.Numerics.Vector3 toBall = now.Body.ToWorldDirection(new System.Numerics.Vector3(ball[0] - at[0], ball[1] - at[1], ball[2] - at[2]) * now.Size);
-            System.Numerics.Vector3 held = hold.Step(fitted + toBall, contact, now.Turned, now.DeltaTime, now.FootLock);
+            System.Numerics.Vector3 held = hold.Step(fitted + toBall, contact && now.LockFeet, now.Turned, now.DeltaTime, now.FootLock);
             return (held - new RootPose(default, hold.Twist).ToWorldDirection(toBall)).ToUnity();
         }
     }

@@ -59,7 +59,7 @@ namespace Posefinder.Unity
         [SerializeField] MotionDebugLayers _layers = MotionDebugLayers.All;
         [Tooltip("Length of all velocity arrows in metres per m/s.")]
         [SerializeField, Range(0.02f, 0.3f)] float _arrowScale = 0.11f;
-        [Tooltip("Time constant in seconds of the filter for the drawn trajectory of the selected clip. 0 draws the unfiltered trajectory. The pose search is not affected.")]
+        [Tooltip("Time constant in seconds with which the drawn trajectories change to another clip. 0 changes them immediately. The pose search is not affected.")]
         [SerializeField, Range(0f, 0.5f)] float _matchSmoothing = 0.1f;
         [SerializeField, HideInInspector] Shader? _bodyShader;
         [SerializeField, HideInInspector] Shader? _lineShader;
@@ -69,7 +69,7 @@ namespace Posefinder.Unity
 
         /// <summary>Length of all velocity arrows in metres per m/s.</summary>
         public float ArrowScale { get => _arrowScale; set => _arrowScale = value; }
-        /// <summary>Time constant in seconds of the filter for the drawn trajectory of the selected clip. 0 disables it.</summary>
+        /// <summary>Time constant in seconds with which the drawn trajectories change to another clip. 0 changes them immediately.</summary>
         public float MatchSmoothing { get => _matchSmoothing; set => _matchSmoothing = value; }
 
         bool Has(MotionDebugLayers layer) => (_layers & layer) != 0;
@@ -308,10 +308,11 @@ namespace Posefinder.Unity
 
                 (float first, float last) = Range(matcher.Data.Database.Schema);
                 if (Has(MotionDebugLayers.History)) History();
-                if (Has(MotionDebugLayers.Match)) Match(matcher, body, first, last);
+                float shown = _character.HasPath ? Mathf.Max(last, _character.PathLeft) : last;
+                if (Has(MotionDebugLayers.Match)) Match(matcher, body, first, shown);
                 if (_character.Input is { } source)
                 {
-                    if (Has(MotionDebugLayers.Query)) Query(matcher, source, last);
+                    if (Has(MotionDebugLayers.Query)) Query(matcher, source, body, shown);
                     if (Has(MotionDebugLayers.Velocity)) Velocity(source);
                 }
                 if (Has(MotionDebugLayers.PoseFeatures)) Features(matcher, body);
@@ -346,53 +347,123 @@ namespace Posefinder.Unity
             _lines.Curve(_past, _past.Count, HistoryColor, Wide, 0f, 1f);
         }
 
-        void Query(Matcher matcher, IMotionInput source, float last)
+        /// <summary>The trajectory the game predicts: over an obstacle the path of the clip, in the air the fall to the landing.</summary>
+        void Query(Matcher matcher, IMotionInput source, RootPose body, float last)
         {
-            for (int i = 0; i < Samples; i++) _points[i] = source.At(last * i / (Samples - 1f)).Position.ToUnity() + Vector3.up * (Above * 1.6f);
-            _lines.Curve(_points, Samples, QueryColor, Wide, 1f, 1f);
-            foreach (Channel channel in matcher.Data.Database.Schema.Channels)
-                if (channel.Kind == ChannelKind.TrajectoryPosition && channel.Time > 0f) Sample(source.At(channel.Time), QueryColor, Above * 1.6f, 0.045f);
+            bool path = _character.HasPath;
+            float left = path ? _character.PathLeft : 0f;
+            RootPose now = source.At(0f), end = path ? _character.PathAt(left) : default;
+            MotionAirborne? air = path ? null : Airborne;
+            // Before the fall is known, the line stays level, so that it changes once and smoothly.
+            bool falls = air != null && air.HasGravity;
+            if (!falls) air = null;
+            // The input can predict the height itself.
+            for (int i = 1; i < Samples && air != null; i++)
+                if (Mathf.Abs(source.At(last * i / (Samples - 1f)).Position.Y - now.Position.Y) > 1e-3f) air = null;
+            RootPose At(float time)
+            {
+                if (path && time <= left) return _character.PathAt(time);
+                RootPose at = source.At(path ? time - left : time);
+                if (path) return new RootPose(end.Position + at.Position - now.Position, end.Yaw + at.Yaw - now.Yaw);
+                return air == null ? at : new RootPose(at.Position + new System.Numerics.Vector3(0f, air.HeightAfter(time), 0f), at.Yaw);
+            }
+            for (int i = 0; i < Samples; i++) _poses[i] = At(last * i / (Samples - 1f));
+            _query.Show(body, _poses, path ? 1 : falls ? 2 : 0, _matchSmoothing);
+            Trajectory(matcher, _query, body, 0f, last, QueryColor, Above * 1.6f, 0.045f, 1f);
         }
 
+        /// <summary>The trajectory of the clip, with its height. Over an obstacle this is its warped path, on the ground it follows the ground.</summary>
         void Match(Matcher matcher, RootPose body, float first, float last)
         {
+            bool path = _character.HasPath;
             ClipRange clip = matcher.ClipRange;
-            int now = matcher.NearestFrame;
-            RootPose from = matcher.Data.Root[now];
-            // Relative to the character, so that the filter does not cause a lag during steady movement.
-            RootPose Local(float time)
+            float rate = clip.FrameRate * (_character.Airborne && _character.AirborneRate > 0f ? _character.AirborneRate : 1f);
+            System.Numerics.Vector3 behind = path ? body.Position - _character.PathAt(0f).Position : default;
+            IMotionInput? ground = path || _character.Airborne ? null : _character.Input;
+            float level = ground != null ? ground.At(0f).Position.Y : 0f;
+            // The clips of jumps and falls are not selected by their past, which can belong to a fall from another height.
+            bool own = !path && (matcher.Data.Database.Tags[matcher.NearestFrame] & _character.ReservedTags) != 0;
+            RootPose At(float time)
             {
-                float frame = Mathf.Clamp(now + time * clip.FrameRate, clip.Start, clip.End - 1);
-                int a = Mathf.Min((int)frame, clip.End - 2);
-                RootPose x = from.To(matcher.Data.Root[a]), y = from.To(matcher.Data.Root[a + 1]);
-                return new RootPose(System.Numerics.Vector3.Lerp(x.Position, y.Position, frame - a) * matcher.Scale, x.Yaw + (y.Yaw - x.Yaw) * (frame - a));
+                if (path)
+                {
+                    RootPose at = _character.PathAt(time);
+                    return new RootPose(at.Position + behind * Mathf.Exp(-0.6931472f * Mathf.Max(time, 0f) / Mathf.Max(_character.RootOffset.HalfLife, 1e-3f)), at.Yaw);
+                }
+                if (own && time < 0f) return new RootPose(Before(-time).ToNumerics(), body.Yaw);
+                RootPose way = matcher.Data.Movement(clip, matcher.Frame, time * rate);
+                RootPose world = body.Then(new RootPose(way.Position * matcher.Scale, way.Yaw));
+                float slope = ground == null ? 0f : time >= 0f ? ground.At(time).Position.Y - level : Before(-time).y - body.Position.Y;
+                return new RootPose(world.Position + new System.Numerics.Vector3(0f, slope, 0f), world.Yaw);
             }
-            float share = _matchTime > 0f && Time.time - _matchTime < 0.25f && _matchSmoothing > 0f ? 1f - Mathf.Exp((_matchTime - Time.time) / _matchSmoothing) : 1f;
-            _matchTime = Time.time;
-            for (int i = 0; i < Samples; i++)
+            for (int i = 0; i < Samples; i++) _poses[i] = At(Mathf.Lerp(first, last, i / (Samples - 1f)));
+            _match.Show(body, _poses, matcher.Cuts * 3 + (path ? 1 : _character.Airborne ? 2 : 0), _matchSmoothing);
+            Trajectory(matcher, _match, body, first, last, MatchColor, Above, 0.038f, 0.35f);
+        }
+
+        /// <summary>Position of the character some seconds ago.</summary>
+        Vector3 Before(float ago)
+        {
+            int i = _history.Count - 1;
+            float then = Time.time - ago;
+            while (i > 0 && _history[i].time > then) i--;
+            if (i + 1 >= _history.Count) return _history[i].at;
+            (float time, Vector3 at) = _history[i];
+            return Vector3.Lerp(at, _history[i + 1].at, Mathf.InverseLerp(time, _history[i + 1].time, then));
+        }
+
+        MotionAirborne? Airborne
+        {
+            get
             {
-                RootPose at = Local(Mathf.Lerp(first, last, i / (Samples - 1f))), was = _match[i];
-                _match[i] = new RootPose(System.Numerics.Vector3.Lerp(was.Position, at.Position, share), was.Yaw + Mathf.DeltaAngle(was.Yaw * Mathf.Rad2Deg, at.Yaw * Mathf.Rad2Deg) * Mathf.Deg2Rad * share);
-            }
-            RootPose World(RootPose local)
-            {
-                RootPose at = body.Then(local);
-                return new RootPose(new System.Numerics.Vector3(at.Position.X, body.Position.Y, at.Position.Z), at.Yaw);
-            }
-            for (int i = 0; i < Samples; i++) _points[i] = World(_match[i]).Position.ToUnity() + Vector3.up * Above;
-            _lines.Curve(_points, Samples, MatchColor, Wide, 0.35f, 1f);
-            foreach (Channel channel in matcher.Data.Database.Schema.Channels)
-            {
-                if (channel.Kind != ChannelKind.TrajectoryPosition) continue;
-                float at = Mathf.InverseLerp(first, last, channel.Time) * (Samples - 1f);
-                int i = Mathf.Min((int)at, Samples - 2);
-                RootPose x = _match[i], y = _match[i + 1];
-                Sample(World(new RootPose(System.Numerics.Vector3.Lerp(x.Position, y.Position, at - i), x.Yaw + (y.Yaw - x.Yaw) * (at - i))), MatchColor, Above, 0.038f);
+                if (_character.Airborne) foreach (MotionModule module in _character.Modules) if (module is MotionAirborne found) return found;
+                return null;
             }
         }
 
-        readonly RootPose[] _match = new RootPose[Samples];
-        float _matchTime;
+        readonly RootPose[] _poses = new RootPose[Samples];
+        readonly DrawnTrajectory _query = new(), _match = new();
+
+        /// <summary>A drawn trajectory. When its source changes, for example to another clip, the difference to the previous one is reduced gradually. The movement of
+        /// the source itself is drawn without a delay.</summary>
+        sealed class DrawnTrajectory
+        {
+            readonly RootPose[] _shown = new RootPose[Samples], _off = new RootPose[Samples];
+            int _source;
+            float _time = -1f;
+
+            /// <summary>Poses relative to the character.</summary>
+            public RootPose this[int i] => _shown[i];
+
+            public void Show(RootPose body, RootPose[] poses, int source, float smoothing)
+            {
+                float gone = Time.time - _time;
+                bool known = _time >= 0f && gone < 0.25f && smoothing > 0f, changed = source != _source;
+                float left = known ? Mathf.Exp(-gone / smoothing) : 0f;
+                for (int i = 0; i < Samples; i++)
+                {
+                    RootPose now = body.To(poses[i]);
+                    if (known && changed) _off[i] = new RootPose(_shown[i].Position - now.Position, MathF.IEEERemainder(_shown[i].Yaw - now.Yaw, 2f * MathF.PI));
+                    _off[i] = new RootPose(_off[i].Position * left, _off[i].Yaw * left);
+                    _shown[i] = new RootPose(now.Position + _off[i].Position, now.Yaw + _off[i].Yaw);
+                }
+                (_source, _time) = (source, Time.time);
+            }
+        }
+
+        void Trajectory(Matcher matcher, DrawnTrajectory of, RootPose body, float first, float last, Color color, float above, float radius, float alpha)
+        {
+            for (int i = 0; i < Samples; i++) _points[i] = body.Then(of[i]).Position.ToUnity() + Vector3.up * above;
+            _lines.Curve(_points, Samples, color, Wide, alpha, 1f);
+            foreach (Channel channel in matcher.Data.Database.Schema.Channels)
+            {
+                if (channel.Kind != ChannelKind.TrajectoryPosition || channel.Time < first || first >= 0f && channel.Time <= 0f) continue;
+                float at = Mathf.InverseLerp(first, last, channel.Time) * (Samples - 1f);
+                int i = Mathf.Min((int)at, Samples - 2);
+                RootPose x = of[i], y = of[i + 1];
+                Sample(body.Then(new RootPose(System.Numerics.Vector3.Lerp(x.Position, y.Position, at - i), x.Yaw + MathF.IEEERemainder(y.Yaw - x.Yaw, 2f * MathF.PI) * (at - i))), color, above, radius);
+            }
+        }
 
         /// <summary>A sampled time of a trajectory: its position and heading.</summary>
         void Sample(RootPose at, Color color, float above, float radius)
@@ -408,7 +479,9 @@ namespace Posefinder.Unity
             const float Step = 0.05f, last = 0.25f;
             Vector3 hips = Hips, now = _character.RootVelocity;
             Vector3 wanted = ((source.At(last).Position - source.At(last - Step).Position) / Step).ToUnity();
-            now.y = wanted.y = 0f;
+            wanted.y = 0f;
+            // On the ground the height changes in steps, for example on stairs.
+            if (!_character.Airborne && !_character.HasPath) now.y = 0f;
             _lines.Arrow(hips, now * ArrowScale, VelocityColor, Wide);
             _lines.Arrow(hips + Vector3.up * 0.07f, wanted * ArrowScale, DesiredColor, Wide);
         }

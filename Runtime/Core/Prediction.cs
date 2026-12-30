@@ -72,6 +72,16 @@ namespace Posefinder
             return gravity > 0f ? (velocity + MathF.Sqrt(root)) / gravity : float.PositiveInfinity;
         }
 
+        /// <summary>Change of the height of a character in free fall. After the landing it is constant.</summary>
+        /// <param name="velocity">Vertical velocity in metres per second, positive upward.</param>
+        /// <param name="gravity">Downward acceleration in metres per second squared, positive.</param>
+        /// <param name="landing">Time until the landing in seconds, see <see cref="TimeToLanding"/>. Infinite if it is not known.</param>
+        public static float Falling(float velocity, float gravity, float landing, float time)
+        {
+            time = MathF.Min(time, MathF.Max(landing, 0f));
+            return (velocity - 0.5f * gravity * time) * time;
+        }
+
         // Solution of (1 + x) * exp(-x) = 0.1.
         const float NineTenths = 3.8897202f;
     }

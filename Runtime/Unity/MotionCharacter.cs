@@ -37,6 +37,32 @@ namespace Posefinder.Unity
         Clip,
     }
 
+    /// <summary>Corrections of the recorded motion that assume a character on its feet.</summary>
+    [Flags]
+    public enum MotionFeature
+    {
+        None = 0,
+        /// <summary>See <see cref="MotionCharacter.WarpStride"/>.</summary>
+        StrideWarping = 1,
+        /// <summary>See <see cref="MotionCharacter.LockFeet"/>.</summary>
+        FootLocking = 2,
+        /// <summary>Rotation of the pelvis toward the aim direction, see <see cref="MotionPoseLayer.HipTwist"/>.</summary>
+        HipTwist = 4,
+    }
+
+    /// <summary>A movement state that disables corrections, for example hovering without foot locking. It is active while the input requests clips with one of its
+    /// tags.</summary>
+    [Serializable]
+    public struct MotionState
+    {
+        [Tooltip("The state is active while the input requests clips with one of these comma-separated tags, for example hover.")]
+        public string Tags;
+        [Tooltip("Corrections that are not applied in this state.")]
+        public MotionFeature Disabled;
+
+        public MotionState(string tags, MotionFeature disabled) => (Tags, Disabled) = (tags, disabled);
+    }
+
     /// <summary>Animates a Humanoid by motion matching: selects poses from a <see cref="MotionDatabase"/> and applies them with stride warping and foot
     /// locking.</summary>
     [RequireComponent(typeof(Animator))]
@@ -60,6 +86,8 @@ namespace Posefinder.Unity
         [Tooltip("Locks the feet to the ground during contacts, which prevents foot sliding.")]
         [SerializeField] bool _lockFeet = true;
         [SerializeField] FootLockSettings _footLocking = FootLockSettings.Default;
+        [Tooltip("Movement states that disable corrections, for example hovering or crawling. Other states need no entry.")]
+        [SerializeField] List<MotionState> _states = new();
         [Tooltip("Skips the animation of characters that are not visible to any camera. Disable it if the bones are needed regardless, for example for hit detection on a server.")]
         [SerializeField] bool _cullWhenInvisible = true;
 
@@ -75,6 +103,8 @@ namespace Posefinder.Unity
         RootPose _last, _body, _root, _rootBefore;
         /// <summary>Velocity of the simulated root in the space of the rendered root, in metres per second.</summary>
         System.Numerics.Vector2 _rootSpeed;
+        /// <summary>Vertical velocity of the simulated root in metres per second.</summary>
+        float _climbing;
         RootOffset _offset;
         float _clipTurn;
         bool _hasLast, _restart = true;
@@ -117,6 +147,35 @@ namespace Posefinder.Unity
         public RootPose RenderedRoot => _body;
         public bool WarpStride { get => _warpStride; set => _warpStride = value; }
         public bool LockFeet { get => _lockFeet; set => _lockFeet = value; }
+        /// <summary>Movement states that disable corrections. The states whose tags are requested by the input are combined.</summary>
+        public IReadOnlyList<MotionState> States => _states;
+        /// <summary>Replaces the movement states.</summary>
+        public void SetStates(IReadOnlyList<MotionState> states)
+        {
+            _states = new List<MotionState>(states);
+            _statesOf = null;
+        }
+        /// <summary>Corrections the game disables at runtime, in addition to those of the current state.</summary>
+        public MotionFeature DisabledFeatures { get; set; }
+
+        /// <summary>Corrections that are disabled in this step.</summary>
+        MotionFeature _off;
+        ulong[] _stateTags = Array.Empty<ulong>();
+        MotionDatabase? _statesOf;
+        internal bool Applies(MotionFeature feature) => (_off & feature) == 0;
+
+        void FindState()
+        {
+            _off = DisabledFeatures;
+            if (_states.Count == 0) return;
+            if (_statesOf != _shown || _stateTags.Length != _states.Count)
+            {
+                _statesOf = _shown;
+                _stateTags = _states.ConvertAll(each => _shown!.AnyTag(each.Tags)).ToArray();
+            }
+            TagFilter requested = _input!.Filter;
+            for (int i = 0; i < _stateTags.Length; i++) if (_stateTags[i] != 0 && requested.Requires(_stateTags[i])) _off |= _states[i].Disabled;
+        }
         /// <summary>Whether characters that are not visible are not animated. Clips continue to advance if <see cref="EventTriggered"/> has listeners.</summary>
         public bool CullWhenInvisible { get => _cullWhenInvisible; set => _cullWhenInvisible = value; }
         /// <summary>Number of frames between two pose updates. 1 updates every frame, 2 every second frame. 0 suspends the character.</summary>
@@ -173,7 +232,14 @@ namespace Posefinder.Unity
         internal float Bob = 1f;
         internal DrawnState* State => (DrawnState*)_state.GetUnsafePtr();
         /// <summary>Velocity of the simulated root in the last step, in world space.</summary>
-        public Vector3 RootVelocity => _root.ToWorldDirection(new System.Numerics.Vector3(_rootSpeed.X, 0f, _rootSpeed.Y)).ToUnity();
+        public Vector3 RootVelocity => _root.ToWorldDirection(new System.Numerics.Vector3(_rootSpeed.X, _climbing, _rootSpeed.Y)).ToUnity();
+        /// <summary>Whether the root follows the path of a clip, for example over an obstacle.</summary>
+        internal bool HasPath => _path != null && Matcher is { Clip: >= 0 };
+        /// <summary>Time in seconds until the end of the clip that moves the root.</summary>
+        internal float PathLeft => Mathf.Max(0f, (Matcher!.HeldUntil - Matcher.Frame) / Matcher.ClipRange.FrameRate);
+        /// <summary>Root pose on the path after a time in seconds, or before it if the time is negative.</summary>
+        internal RootPose PathAt(float time)
+            => _path!.At(Mathf.Min(Matcher!.Frame + time * Matcher.ClipRange.FrameRate, Matcher.HeldUntil) - _pathStart);
         /// <summary>Yaw of the rendered pelvis relative to its target in radians.</summary>
         internal float PelvisTurn => _state.IsCreated && !_gameLegs ? _state[0].PelvisTurn * Mathf.Deg2Rad : 0f;
 
@@ -462,6 +528,7 @@ namespace Posefinder.Unity
             if (!_gameLegs) Measure();
             _input ??= new TransformInput(transform, _shown!, _excludedTags);
             (_input as TransformInput)?.Look(dt);
+            FindState();
             foreach (MotionModule module in _modules) module.BeforeSearch(dt);
             See(dt);
             RootPose stands = transform.ToRootPose();
@@ -473,6 +540,7 @@ namespace Posefinder.Unity
             _root = _body = new RootPose(stands.Position, stands.Yaw + _turned.Yaw);
             System.Numerics.Vector3 went = _hasLast && dt > 0f ? _last.ToLocalDirection(_root.Position - _rootBefore.Position) / dt : default;
             _rootSpeed = new System.Numerics.Vector2(went.X, went.Z);
+            _climbing = went.Y;
             // During a path the character rotates with its clip, so an existing yaw offset is reduced gradually.
             float free = _path == null ? 1f - Mathf.Clamp01(RootLock) : 1f;
             var trail = new RootOffsetSettings(_rootOffset.HalfLife, _rootOffset.MaxTranslation * free, _rootOffset.MaxRotation * free, _rootOffset.MaxHeight);
@@ -542,7 +610,7 @@ namespace Posefinder.Unity
         Stride Led()
         {
             System.Numerics.Vector2 clip = Matcher!.Data.Velocity(Matcher.NearestFrame, Matcher.ClipRange) * Matcher.Scale;
-            Stride wanted = _warpStride ? Stride.Fit(clip, _rootSpeed, _strideWarping) : Stride.None;
+            Stride wanted = _warpStride && Applies(MotionFeature.StrideWarping) ? Stride.Fit(clip, _rootSpeed, _strideWarping) : Stride.None;
             // The playback rate is adapted to the rendered root. The stride scale compensates for the difference.
             return wanted.At(_stride.Playback);
         }
@@ -668,7 +736,7 @@ namespace Posefinder.Unity
             }
             bool cut = Matcher.Cuts != _seenCuts;
             _seenCuts = Matcher.Cuts;
-            Stride fitted = _warpStride && !Airborne && _path == null && _movement != MovementMode.RootMotion ? Stride.Fit(clip, speed, _strideWarping) : Stride.None;
+            Stride fitted = _warpStride && Applies(MotionFeature.StrideWarping) && !Airborne && _path == null && _movement != MovementMode.RootMotion ? Stride.Fit(clip, speed, _strideWarping) : Stride.None;
             _stride = _stride.Ease(fitted, cut ? 1f : 1f - Mathf.Exp(-dt / 0.06f));
 
             if (_poses)
@@ -685,7 +753,7 @@ namespace Posefinder.Unity
                 now.Stride = _stride;
                 now.ClipVelocity = clip;
                 now.Contacts = Matcher.Data.Contacts[frame];
-                now.LockFeet = _lockFeet && !Airborne;
+                now.LockFeet = _lockFeet && Applies(MotionFeature.FootLocking) && !Airborne;
                 now.FootLock = _footLocking;
                 now.Bob = Bob;
                 _restart = false;

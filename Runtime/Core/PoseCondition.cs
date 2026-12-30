@@ -25,12 +25,9 @@ namespace Posefinder
                 ulong bit = 1UL << i;
                 bool fast = condition.MinSpeed <= 0f || speed > ((moving & bit) != 0 ? condition.MinSpeed * 0.5f : condition.MinSpeed);
                 moving = fast ? moving | bit : moving & ~bit;
-                if (fast && !condition.Never && (condition.AnyTag == 0 || Requests(requested, condition.AnyTag))) selected = i;
+                if (fast && !condition.Never && (condition.AnyTag == 0 || requested.Requires(condition.AnyTag))) selected = i;
             }
             return selected;
         }
-
-        /// <summary>Whether every frame that passes the filter has one of the tags.</summary>
-        static bool Requests(in TagFilter filter, ulong tags) => (filter.All & tags) != 0 || filter.Any != 0 && (filter.Any & ~tags) == 0;
     }
 }

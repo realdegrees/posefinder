@@ -179,4 +179,23 @@ public class MatcherTests
         Assert.That(frames[0], Is.EqualTo(Made.Find(db, query, new SearchRequest { Current = -1 }).Frame));
         Assert.That(frames.Select(db.ClipAt), Is.Unique);
     }
+
+    [TestCase(40f, 10f), TestCase(50.5f, 25f), TestCase(50f, 200f), TestCase(10f, -30f), TestCase(5f, -170f)]
+    public void Movement_continues_over_the_end_of_a_loop(float from, float frames)
+    {
+        Clip clip = Made.Walk("curve", 3f, 1f, 0.3f, loops: true);
+        var data = new MotionData(DatabaseBuilder.Build(Made.Schema(), new List<Clip> { clip }), clip.Root, new byte[clip.FrameCount], Array.Empty<MotionEvent>());
+        RootPose way = data.Movement(data.Database.Clips[0], from, frames), expected = clip.RootAt(from).To(clip.RootAt(from + frames));
+        Assert.That(Vector3.Distance(way.Position, expected.Position), Is.LessThan(2e-3f));
+        Assert.That(MathF.IEEERemainder(way.Yaw - expected.Yaw, 2f * MathF.PI), Is.EqualTo(0f).Within(1e-3f));
+    }
+
+    [Test]
+    public void Movement_stops_at_the_end_of_a_clip()
+    {
+        Clip clip = Made.Walk("walk", 3f);
+        var data = new MotionData(DatabaseBuilder.Build(Made.Schema(), new List<Clip> { clip }), clip.Root, new byte[clip.FrameCount], Array.Empty<MotionEvent>());
+        Assert.That(data.Movement(data.Database.Clips[0], 50f, 100f).Position.Z, Is.EqualTo(1f).Within(1e-3f));
+        Assert.That(data.Movement(data.Database.Clips[0], 10f, -100f).Position.Z, Is.EqualTo(-1f).Within(1e-3f));
+    }
 }

@@ -1,8 +1,22 @@
 #nullable enable
+using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace Posefinder.Unity
 {
+    /// <summary>Landings from a height that need their own clips.</summary>
+    [Serializable]
+    public struct LandingImpact
+    {
+        [Tooltip("Tag of the landing clips.")]
+        public string Tag;
+        [Tooltip("Vertical speed at the landing in metres per second from which the clips are used.")]
+        [Min(0f)] public float MinSpeed;
+        [Tooltip("Time in seconds after the landing during which the clip is not interrupted by the pose search.")]
+        [Min(0f)] public float Recovery;
+    }
+
     /// <summary>
     /// Module for jumps and falls. The game moves the character and sets <see cref="IsAirborne"/>, and <see cref="TimeToLanding"/> if it is known. The module plays a
     /// takeoff clip that matches the velocity and the current pose, a loop for long falls, and a landing clip whose first contact coincides with the landing.
@@ -13,13 +27,11 @@ namespace Posefinder.Unity
     {
         [Tooltip("Tag of the clips with jumps, falls and landings. These clips are excluded from the pose search.")]
         [SerializeField] string _airborneTag = "airborne";
-        [Tooltip("Tag of landing clips for large heights. Optional.")]
-        [SerializeField] string _heavyTag = "heavy";
-        [Tooltip("Vertical speed at the landing in metres per second from which the heavy landing clips are used.")]
-        [SerializeField, Min(0f)] float _heavySpeed = 9f;
+        [Tooltip("Landings with their own clips, from the lowest to the highest speed. All other landings use the clips without one of these tags.")]
+        [SerializeField] List<LandingImpact> _impacts = new() { new LandingImpact { Tag = "heavy", MinSpeed = 9f, Recovery = 0.35f } };
 
-        /// <summary>Time in seconds after a landing during which the landing clip is not interrupted by the pose search.</summary>
-        const float Settle = 0.15f, SettleHeavy = 0.35f;
+        /// <summary>Time in seconds after a light landing during which the landing clip is not interrupted by the pose search.</summary>
+        const float Settle = 0.15f;
         /// <summary>Range of the playback rate that adapts a clip to the duration of the jump.</summary>
         const float SlowestRate = 0.6f, FastestRate = 1.8f;
 
@@ -27,8 +39,12 @@ namespace Posefinder.Unity
         MotionDatabase? _planned;
         /// <summary>Index of the played clip, or -1, and whether it was started for the landing.</summary>
         int _clip = -1;
-        bool _landing, _active, _heavy;
-        float _sinceLanding = float.PositiveInfinity, _climb, _gravity;
+        bool _landing, _active;
+        /// <summary>0 for a light landing, otherwise one more than the index in <see cref="Impacts"/>.</summary>
+        int _impact;
+        float _sinceLanding = float.PositiveInfinity, _climb, _gravity, _step;
+        /// <summary>Gravity of the previous flight.</summary>
+        float _usual;
         Vector3 _before;
         bool _hasBefore;
 
@@ -37,8 +53,27 @@ namespace Posefinder.Unity
         /// <summary>Predicted time until the landing in seconds, updated by the game in every step. If it is infinite, the landing clip starts at the landing. See
         /// <see cref="Prediction.TimeToLanding"/>.</summary>
         public float TimeToLanding { get; set; } = float.PositiveInfinity;
-        /// <summary>Vertical speed in metres per second from which the heavy landing clips are used.</summary>
-        public float HeavySpeed { get => _heavySpeed; set => _heavySpeed = value; }
+        /// <summary>Tag of the clips with jumps, falls and landings.</summary>
+        public string AirborneTag { get => _airborneTag; set => (_airborneTag, _planned) = (value, null); }
+        /// <summary>Landings with their own clips, from the lowest to the highest speed.</summary>
+        public IReadOnlyList<LandingImpact> Impacts => _impacts;
+        /// <summary>Replaces the landings with their own clips.</summary>
+        public void SetImpacts(IReadOnlyList<LandingImpact> impacts) => (_impacts, _planned) = (new List<LandingImpact>(impacts), null);
+        /// <summary>Condition on the tags of the airborne clips, for example to use other jumps while an object is carried. Where no clip meets it, it is ignored.</summary>
+        public TagFilter Filter { get; set; }
+        /// <summary>Predicted change of the height of the character after a time in seconds, up to the landing. 0 on the ground. It can be added to the prediction of an
+        /// <see cref="IMotionInput"/>.</summary>
+        public float HeightAfter(float time)
+        {
+            if (!IsAirborne || !_hasBefore) return 0f;
+            float gravity = _gravity > 0f ? _gravity : _usual > 0f ? _usual : -Physics.gravity.y;
+            // The velocity is the average of the last step, at whose end the character is half a step further into its fall.
+            return Prediction.Falling(_climb - 0.5f * gravity * _step, gravity, TimeToLanding, time);
+        }
+
+        /// <summary>Whether the gravity of the current flight is known. It is measured from the second step in the air on.</summary>
+        internal bool HasGravity => IsAirborne && _gravity > 0f;
+
         /// <summary>The airborne clips of the database.</summary>
         public AirbornePlanner? Planner => Ready();
 
@@ -48,18 +83,25 @@ namespace Posefinder.Unity
         AirbornePlanner? Ready()
         {
             MotionDatabase? database = Character != null ? Character.Database : null;
-            if (database == null || database == _planned) return database == null ? null : _planner;
+            if (database == null) return null;
+            if (database == _planned)
+            {
+                if (_planner != null) _planner.Filter = Filter;
+                return _planner;
+            }
             _planned = database;
-            ulong airborne = TagOf(database, _airborneTag);
+            ulong airborne = database.AnyTag(_airborneTag);
             Character!.ReservedTags = airborne;
-            _planner = airborne != 0 ? new AirbornePlanner(database.Data, airborne, TagOf(database, _heavyTag)) : null;
+            _planner = airborne != 0 ? new AirbornePlanner(database.Data, airborne, _impacts.ConvertAll(each => database.AnyTag(each.Tag)).ToArray()) { Filter = Filter } : null;
             return _planner;
         }
 
-        static ulong TagOf(MotionDatabase database, string tag)
+        /// <summary>The impact of a landing with a vertical speed in metres per second.</summary>
+        int ImpactOf(float speed)
         {
-            foreach (string each in database.TagNames) if (each == tag) return database.Tags(tag);
-            return 0;
+            int impact = _impacts.Count;
+            while (impact > 0 && speed < _impacts[impact - 1].MinSpeed) impact--;
+            return impact;
         }
 
         protected override void OnDisable()
@@ -102,14 +144,15 @@ namespace Posefinder.Unity
                 else Fall(planner);
             }
             else if (_climb > velocity.y) _gravity = Mathf.Lerp((_climb - velocity.y) / dt, _gravity, _gravity > 0f ? 0.8f : 0f);
-            _climb = velocity.y;
+            (_climb, _step) = (velocity.y, dt);
+            if (_gravity > 0f) _usual = _gravity;
 
             float remaining = TimeToLanding;
             bool known = !float.IsInfinity(remaining) && !float.IsNaN(remaining);
             if (!_landing && known)
             {
-                _heavy = _gravity * remaining - velocity.y >= _heavySpeed;
-                if (remaining < 1.5f && planner.PlanLanding(_heavy, After(remaining), matcher.Clip >= 0 ? matcher.NearestFrame : -1, Mathf.Max(remaining, 0f), scale, out int clip, out int frame))
+                _impact = ImpactOf(_gravity * remaining - velocity.y);
+                if (remaining < 1.5f && planner.PlanLanding(_impact, After(remaining), matcher.Clip >= 0 ? matcher.NearestFrame : -1, Mathf.Max(remaining, 0f), scale, out int clip, out int frame))
                 {
                     (_clip, _landing) = (clip, true);
                     Play(planner.Clips[clip], frame);
@@ -160,14 +203,14 @@ namespace Posefinder.Unity
             if (float.IsInfinity(_sinceLanding))
             {
                 _sinceLanding = 0f;
-                if (!_landing && _planner!.PlanLanding(_heavy = -_climb >= _heavySpeed, After(0f), -1, 0f, matcher.Scale, out int clip, out int frame))
+                if (!_landing && _planner!.PlanLanding(_impact = ImpactOf(-_climb), After(0f), -1, 0f, matcher.Scale, out int clip, out int frame))
                 {
                     (_clip, _landing) = (clip, true);
                     Play(_planner.Clips[clip], frame);
                 }
             }
             _sinceLanding += dt;
-            if (!_landing || !matcher.IsHeld || _sinceLanding >= (_heavy ? SettleHeavy : Settle)) End();
+            if (!_landing || !matcher.IsHeld || _sinceLanding >= (_impact > 0 && _impact <= _impacts.Count ? _impacts[_impact - 1].Recovery : Settle)) End();
         }
 
         void End()

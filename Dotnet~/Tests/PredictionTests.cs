@@ -55,4 +55,13 @@ public class PredictionTests
     [Test]
     public void Yaw_uses_the_smaller_angle()
         => Assert.That(Prediction.EasedYaw(3f, 0f, -3f, 0.3f, 0.1f), Is.LessThan(-3f).And.GreaterThan(3f - 2f * MathF.PI));
+
+    [TestCase(4f, 0f), TestCase(0f, 3f), TestCase(-2f, 1.2f)]
+    public void Falling_ends_on_the_ground(float velocity, float height)
+    {
+        float landing = Prediction.TimeToLanding(height, velocity, 20f);
+        Assert.That(Prediction.Falling(velocity, 20f, landing, landing), Is.EqualTo(-height).Within(1e-4f));
+        Assert.That(Prediction.Falling(velocity, 20f, landing, landing + 1f), Is.EqualTo(-height).Within(1e-4f), "after the landing");
+        Assert.That(Prediction.Falling(velocity, 20f, float.PositiveInfinity, 0.1f), Is.EqualTo(velocity * 0.1f - 0.1f).Within(1e-5f));
+    }
 }

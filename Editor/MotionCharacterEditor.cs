@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using Posefinder.Unity;
 using UnityEditor;
+using UnityEditorInternal;
 using UnityEngine;
 
 namespace Posefinder.Editor
@@ -34,12 +35,46 @@ namespace Posefinder.Editor
             EditorGUILayout.PropertyField(Of("_lockFeet"), new GUIContent("Foot Locking", Of("_lockFeet").tooltip));
             EditorGUILayout.PropertyField(Of("_warpStride"), new GUIContent("Stride Warping", Of("_warpStride").tooltip));
 
+            EditorGUILayout.Space();
+            (_list ??= States()).DoLayoutList();
+            if (character.Database is { } database)
+                foreach (MotionState state in character.States)
+                    foreach (string tag in (state.Tags ?? "").Split(','))
+                        if (tag.Trim().Length > 0 && !database.HasTag(tag.Trim())) EditorGUILayout.HelpBox($"{database.name} does not contain the tag \"{tag.Trim()}\".", MessageType.Warning);
+
             SerializedProperty search = Of("_poseSearch");
             EditorGUILayout.Space();
             search.isExpanded = EditorGUILayout.Foldout(search.isExpanded, "Advanced", true);
             if (search.isExpanded) Advanced(search);
             serializedObject.ApplyModifiedProperties();
             if (Application.isPlaying && character.Matcher is { Clip: >= 0 }) Playing(character);
+        }
+
+        ReorderableList? _list;
+
+        /// <summary>One line per movement state: its tags and what it disables.</summary>
+        ReorderableList States()
+        {
+            SerializedProperty states = Of("_states");
+            return new ReorderableList(serializedObject, states, true, true, true, true)
+            {
+                drawHeaderCallback = at => EditorGUI.LabelField(at, new GUIContent("Movement States", states.tooltip)),
+                drawNoneElementCallback = at => EditorGUI.LabelField(at, "All corrections apply in every state", EditorStyles.miniLabel),
+                drawElementCallback = (at, i, _, _) =>
+                {
+                    SerializedProperty state = states.GetArrayElementAtIndex(i);
+                    float half = (at.width - 8f) * 0.5f, was = EditorGUIUtility.labelWidth;
+                    void Cell(string field, string label, float width, int column)
+                    {
+                        SerializedProperty of = state.FindPropertyRelative(field);
+                        EditorGUIUtility.labelWidth = width;
+                        EditorGUI.PropertyField(new Rect(at.x + column * (half + 8f), at.y + 1f, half, EditorGUIUtility.singleLineHeight), of, new GUIContent(label, of.tooltip));
+                    }
+                    Cell(nameof(MotionState.Tags), "Tags", 36f, 0);
+                    Cell(nameof(MotionState.Disabled), "Disabled", 56f, 1);
+                    EditorGUIUtility.labelWidth = was;
+                },
+            };
         }
 
         static void Header(string title)
