@@ -178,6 +178,10 @@ public class MatcherTests
         Assert.That(costs, Is.Ordered);
         Assert.That(frames[0], Is.EqualTo(Made.Find(db, query, new SearchRequest { Current = -1 }).Frame));
         Assert.That(frames.Select(db.ClipAt), Is.Unique);
+        float Cost(int frame) => Enumerable.Range(0, db.Schema.Stride).Sum(i => MathF.Pow(db.Rows[frame * db.Schema.Stride + i] - query[i], 2f));
+        float[] best = db.Clips.Select(clip => Enumerable.Range(clip.Start, clip.End - clip.Start).Where(frame => (db.Tags[frame] & Database.NoEntry) == 0)
+            .Select(Cost).DefaultIfEmpty(float.PositiveInfinity).Min()).OrderBy(cost => cost).Take(5).ToArray();
+        Assert.That(costs, Is.EqualTo(best).Within(1e-3f));
     }
 
     [TestCase(40f, 10f), TestCase(50.5f, 25f), TestCase(50f, 200f), TestCase(10f, -30f), TestCase(5f, -170f)]

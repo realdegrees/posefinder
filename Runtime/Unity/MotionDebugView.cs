@@ -14,7 +14,7 @@ namespace Posefinder.Unity
         None = 0,
         /// <summary>Path of the character over the last seconds.</summary>
         History = 1 << 0,
-        /// <summary>Predicted trajectory the pose search is queried with, with a point and a heading at every sampled time.</summary>
+        /// <summary>Predicted trajectory the pose search is queried with, with a point and a heading at every compared time.</summary>
         Query = 1 << 1,
         /// <summary>Trajectory of the selected clip around its current frame, sampled at the same times.</summary>
         Match = 1 << 2,
@@ -28,12 +28,20 @@ namespace Posefinder.Unity
         RootOffset = 1 << 6,
         /// <summary>Body colored by the weight of layered clips.</summary>
         LayerWeights = 1 << 7,
-        /// <summary>Selected clip, closest candidates and cost per channel as text.</summary>
+        /// <summary>Playback, layer weights, closest candidates and cost per channel as text.</summary>
         Panel = 1 << 8,
         /// <summary>Names of the colors.</summary>
         Legend = 1 << 9,
         /// <summary>Output of the modules, see <see cref="MotionModule.OnDrawDebug"/>.</summary>
         Modules = 1 << 10,
+        /// <summary>Trajectories of the clips with the next lowest costs in the last search.</summary>
+        Candidates = 1 << 11,
+        /// <summary>Marks on the path where the playback changed to another clip or frame.</summary>
+        Transitions = 1 << 12,
+        /// <summary>One line with the current clip, its tags and its cost.</summary>
+        Status = 1 << 13,
+        /// <summary>The decisions of the pose search. The layers of a new component.</summary>
+        Default = Query | Match | Candidates | Transitions | FootLocking | Modules | Status | Legend,
         All = ~0,
     }
 
@@ -46,6 +54,8 @@ namespace Posefinder.Unity
     public sealed class MotionDebugView : MonoBehaviour
     {
         const int Candidates = 5, Samples = 33;
+        /// <summary>Number of candidates drawn as trajectories.</summary>
+        const int Drawn = 3;
         /// <summary>Duration of the drawn history in seconds.</summary>
         const float Past = 1.5f;
         /// <summary>Height of the lines above the ground and half of their width, in metres.</summary>
@@ -53,10 +63,12 @@ namespace Posefinder.Unity
 
         public static readonly Color HistoryColor = new(0.36f, 0.41f, 0.48f), QueryColor = new(0.98f, 0.60f, 0.05f), MatchColor = new(0.05f, 0.56f, 0.90f),
             VelocityColor = new(0.13f, 0.66f, 0.36f), DesiredColor = new(0.86f, 0.20f, 0.55f), FeatureColor = new(0.48f, 0.30f, 0.86f), LockColor = new(0.02f, 0.66f, 0.68f),
-            OffsetColor = new(0.85f, 0.16f, 0.16f);
+            OffsetColor = new(0.58f, 0.36f, 0.20f), CandidateColor = new(0.42f, 0.46f, 0.55f), TransitionColor = new(0.90f, 0.18f, 0.22f);
         static readonly Color Search = new(0.27f, 0.52f, 0.86f), Half = new(0.86f, 0.80f, 0.74f), Clip = new(0.95f, 0.42f, 0.08f);
 
-        [SerializeField] MotionDebugLayers _layers = MotionDebugLayers.All;
+        [SerializeField] MotionDebugLayers _layers = MotionDebugLayers.Default;
+        [Tooltip("Duration in seconds that the drawn trajectories look ahead. Falls are drawn to the landing and traversal moves to their end. The pose search is not affected.")]
+        [SerializeField, Range(0.2f, 2f)] float _trajectoryTime = 0.6f;
         [Tooltip("Length of all velocity arrows in metres per m/s.")]
         [SerializeField, Range(0.02f, 0.3f)] float _arrowScale = 0.11f;
         [Tooltip("Time constant in seconds with which the drawn trajectories change to another clip. 0 changes them immediately. The pose search is not affected.")]
@@ -67,6 +79,8 @@ namespace Posefinder.Unity
         /// <summary>The visible layers.</summary>
         public MotionDebugLayers Layers { get => _layers; set => _layers = value; }
 
+        /// <summary>Duration in seconds that the drawn trajectories look ahead. The pose search is not affected.</summary>
+        public float TrajectoryTime { get => _trajectoryTime; set => _trajectoryTime = value; }
         /// <summary>Length of all velocity arrows in metres per m/s.</summary>
         public float ArrowScale { get => _arrowScale; set => _arrowScale = value; }
         /// <summary>Time constant in seconds with which the drawn trajectories change to another clip. 0 changes them immediately.</summary>
@@ -79,7 +93,9 @@ namespace Posefinder.Unity
         readonly float[] _costs = new float[Candidates];
         float[] _row = Array.Empty<float>();
         float[] _parts = Array.Empty<float>();
-        int _found;
+        int _found, _lookedSearch = -1;
+        Matcher? _looked;
+        MotionData? _lookedIn;
 
         /// <summary>A candidate of the pose search.</summary>
         public readonly struct Candidate
@@ -132,7 +148,8 @@ namespace Posefinder.Unity
         bool Look(Matcher matcher)
         {
             if (matcher.LastQuery.Length != matcher.Data.Database.Schema.Stride) return false;
-            _row = matcher.LastQuery;
+            if (matcher == _looked && matcher.Data == _lookedIn && matcher.Searches == _lookedSearch) return true;
+            (_looked, _lookedIn, _lookedSearch, _row) = (matcher, matcher.Data, matcher.Searches, matcher.LastQuery);
             _found = Explain.Candidates(matcher.Data.Database, _row, matcher.LastFilter, _frames, _costs);
             return true;
         }
@@ -154,6 +171,9 @@ namespace Posefinder.Unity
             Undress();
             _lines.Release();
             _history.Clear();
+            _marks.Clear();
+            _options.Clear();
+            _markedFor = null;
         }
 
         // Executed after the characters were updated and animated.
@@ -303,18 +323,27 @@ namespace Posefinder.Unity
                 RootPose body = _character.RenderedRoot;
                 Vector3 ground = body.Position.ToUnity();
                 _history.Add((Time.time, ground));
-                if (_history.Count > 1 && Vector3.Distance(_history[^2].at, ground) > 1.5f) _history.RemoveRange(0, _history.Count - 1);
+                if (_history.Count > 1 && Vector3.Distance(_history[^2].at, ground) > 1.5f)
+                {
+                    _history.RemoveRange(0, _history.Count - 1);
+                    _marks.Clear();
+                }
                 while (Time.time - _history[0].time > Past) _history.RemoveAt(0);
 
                 (float first, float last) = Range(matcher.Data.Database.Schema);
                 if (Has(MotionDebugLayers.History)) History();
-                float shown = _character.HasPath ? Mathf.Max(last, _character.PathLeft) : last;
-                if (Has(MotionDebugLayers.Match)) Match(matcher, body, first, shown);
+                last = Mathf.Min(last, _trajectoryTime);
+                // The line fades out at its end, behind the landing or the end of the clip.
+                if (_character.HasPath) last = Mathf.Max(last, _character.PathLeft + 0.2f);
+                else if (Airborne is { HasGravity: true } fall) last = Mathf.Max(last, Mathf.Min(fall.TimeToLanding + 0.2f, 1.2f));
+                if (Has(MotionDebugLayers.Candidates)) Options(matcher, body, Mathf.Min(last, _trajectoryTime));
+                if (Has(MotionDebugLayers.Match)) Match(matcher, body, first, last);
                 if (_character.Input is { } source)
                 {
-                    if (Has(MotionDebugLayers.Query)) Query(matcher, source, body, shown);
+                    if (Has(MotionDebugLayers.Query)) Query(matcher, source, body, last);
                     if (Has(MotionDebugLayers.Velocity)) Velocity(source);
                 }
+                if (Has(MotionDebugLayers.Transitions)) Transitions(matcher, ground);
                 if (Has(MotionDebugLayers.PoseFeatures)) Features(matcher, body);
                 if (Has(MotionDebugLayers.FootLocking))
                 {
@@ -391,14 +420,113 @@ namespace Posefinder.Unity
                     return new RootPose(at.Position + behind * Mathf.Exp(-0.6931472f * Mathf.Max(time, 0f) / Mathf.Max(_character.RootOffset.HalfLife, 1e-3f)), at.Yaw);
                 }
                 if (own && time < 0f) return new RootPose(Before(-time).ToNumerics(), body.Yaw);
-                RootPose way = matcher.Data.Movement(clip, matcher.Frame, time * rate);
-                RootPose world = body.Then(new RootPose(way.Position * matcher.Scale, way.Yaw));
-                float slope = ground == null ? 0f : time >= 0f ? ground.At(time).Position.Y - level : Before(-time).y - body.Position.Y;
+                if (time >= 0f) return Ahead(matcher, body, clip, matcher.Frame, time, rate, ground, level);
+                RootPose world = Ahead(matcher, body, clip, matcher.Frame, time, rate, null, 0f);
+                float slope = ground == null ? 0f : Before(-time).y - body.Position.Y;
                 return new RootPose(world.Position + new System.Numerics.Vector3(0f, slope, 0f), world.Yaw);
             }
             for (int i = 0; i < Samples; i++) _poses[i] = At(Mathf.Lerp(first, last, i / (Samples - 1f)));
             _match.Show(body, _poses, matcher.Cuts * 3 + (path ? 1 : _character.Airborne ? 2 : 0), _matchSmoothing);
             Trajectory(matcher, _match, body, first, last, MatchColor, Above, 0.038f, 0.35f);
+        }
+
+        /// <summary>A candidate that is drawn. It fades in and out, because the candidates change with every search.</summary>
+        sealed class Option
+        {
+            public readonly int Clip;
+            public readonly DrawnTrajectory Way = new();
+            /// <summary>Best frame of the clip at the time of the search.</summary>
+            public float Frame, Since, Alpha;
+            public int Source;
+            public bool Wanted;
+
+            public Option(int clip) => Clip = clip;
+        }
+
+        readonly List<Option> _options = new();
+        Matcher? _optionsOf;
+        MotionData? _optionsIn;
+        int _optionsSearch;
+
+        /// <summary>The trajectories of the next best clips, played on from the time of the search like the selected one.</summary>
+        void Options(Matcher matcher, RootPose body, float last)
+        {
+            const float Fade = 0.2f;
+            Database db = matcher.Data.Database;
+            if (_optionsOf != matcher || _optionsIn != matcher.Data)
+            {
+                _options.Clear();
+                (_optionsOf, _optionsIn, _optionsSearch) = (matcher, matcher.Data, -1);
+            }
+            if (matcher.Searches != _optionsSearch && !matcher.IsHeld && Look(matcher))
+            {
+                _optionsSearch = matcher.Searches;
+                foreach (Option each in _options) each.Wanted = false;
+                for (int i = 0, kept = 0; i < _found && kept < Drawn; i++)
+                {
+                    int clip = db.ClipAt(_frames[i]);
+                    if (clip == matcher.Clip) continue;
+                    kept++;
+                    Option? option = _options.Find(each => each.Clip == clip);
+                    if (option == null) _options.Add(option = new Option(clip));
+                    if (Mathf.Abs(option.Frame + (Time.time - option.Since) * db.Clips[clip].FrameRate - _frames[i]) > 1.5f) option.Source++;
+                    (option.Frame, option.Since, option.Wanted) = (_frames[i], Time.time, true);
+                }
+            }
+            IMotionInput? ground = _character.Airborne ? null : _character.Input;
+            float level = ground != null ? ground.At(0f).Position.Y : 0f;
+            for (int o = _options.Count - 1; o >= 0; o--)
+            {
+                Option option = _options[o];
+                bool wanted = option.Wanted && !matcher.IsHeld && option.Clip != matcher.Clip;
+                option.Alpha = Mathf.MoveTowards(option.Alpha, wanted ? 1f : 0f, Time.deltaTime / Fade);
+                if (option.Alpha <= 0f && !wanted)
+                {
+                    _options.RemoveAt(o);
+                    continue;
+                }
+                ClipRange clip = db.Clips[option.Clip];
+                float frame = option.Frame + (Time.time - option.Since) * clip.FrameRate;
+                for (int i = 0; i < Samples; i++) _poses[i] = Ahead(matcher, body, clip, frame, last * i / (Samples - 1f), clip.FrameRate, ground, level);
+                option.Way.Show(body, _poses, option.Source, _matchSmoothing);
+                for (int i = 0; i < Samples; i++) _points[i] = body.Then(option.Way[i]).Position.ToUnity() + Vector3.up * (Above * 0.8f);
+                _lines.Curve(_points, Samples, CandidateColor, Narrow, 0.9f * option.Alpha, 0.9f * option.Alpha, 0.25f);
+            }
+        }
+
+        /// <summary>Where a clip moves the character from a frame on. On the ground it follows the height of the ground.</summary>
+        static RootPose Ahead(Matcher matcher, RootPose body, in ClipRange clip, float frame, float time, float rate, IMotionInput? ground, float level)
+        {
+            RootPose way = matcher.Data.Movement(clip, frame, time * rate);
+            RootPose world = body.Then(new RootPose(way.Position * matcher.Scale, way.Yaw));
+            float slope = ground == null ? 0f : ground.At(time).Position.Y - level;
+            return new RootPose(world.Position + new System.Numerics.Vector3(0f, slope, 0f), world.Yaw);
+        }
+
+        readonly List<(float time, Vector3 at, Vector3 across)> _marks = new();
+        Matcher? _markedFor;
+        int _markedCuts;
+
+        /// <summary>A short line across the path at every transition.</summary>
+        void Transitions(Matcher matcher, Vector3 ground)
+        {
+            if (_markedFor != matcher) (_markedFor, _markedCuts) = (matcher, matcher.Cuts);
+            if (_markedCuts != matcher.Cuts)
+            {
+                _markedCuts = matcher.Cuts;
+                Vector3 way = _character.RootVelocity;
+                way.y = 0f;
+                if (way.sqrMagnitude < 0.01f) way = _character.RenderedRoot.Rotation() * Vector3.forward;
+                _marks.Add((Time.time, ground, Vector3.Cross(Vector3.up, way.normalized)));
+            }
+            while (_marks.Count > 0 && Time.time - _marks[0].time > Past) _marks.RemoveAt(0);
+            foreach ((float time, Vector3 at, Vector3 across) in _marks)
+            {
+                Color color = TransitionColor;
+                color.a = Mathf.Clamp01((Past - (Time.time - time)) / (Past * 0.5f));
+                Vector3 middle = at + Vector3.up * (Above * 1.2f);
+                _lines.Line(middle - across * 0.14f, middle + across * 0.14f, color, Narrow);
+            }
         }
 
         /// <summary>Position of the character some seconds ago.</summary>
@@ -454,10 +582,10 @@ namespace Posefinder.Unity
         void Trajectory(Matcher matcher, DrawnTrajectory of, RootPose body, float first, float last, Color color, float above, float radius, float alpha)
         {
             for (int i = 0; i < Samples; i++) _points[i] = body.Then(of[i]).Position.ToUnity() + Vector3.up * above;
-            _lines.Curve(_points, Samples, color, Wide, alpha, 1f);
+            _lines.Curve(_points, Samples, color, Wide, alpha, 1f, 0.25f);
             foreach (Channel channel in matcher.Data.Database.Schema.Channels)
             {
-                if (channel.Kind != ChannelKind.TrajectoryPosition || channel.Time < first || first >= 0f && channel.Time <= 0f) continue;
+                if (channel.Kind != ChannelKind.TrajectoryPosition || channel.Time < first || channel.Time > last || first >= 0f && channel.Time <= 0f) continue;
                 float at = Mathf.InverseLerp(first, last, channel.Time) * (Samples - 1f);
                 int i = Mathf.Min((int)at, Samples - 2);
                 RootPose x = of[i], y = of[i + 1];
@@ -516,7 +644,8 @@ namespace Posefinder.Unity
         /// <summary>Labels and colors of the legend.</summary>
         public static readonly (MotionDebugLayers layer, string name, Color color)[] Colors =
         {
-            (MotionDebugLayers.Query, "Query trajectory", QueryColor), (MotionDebugLayers.Match, "Matched trajectory", MatchColor), (MotionDebugLayers.History, "Path history", HistoryColor),
+            (MotionDebugLayers.Query, "Predicted path", QueryColor), (MotionDebugLayers.Match, "Selected clip", MatchColor), (MotionDebugLayers.Candidates, "Next best clips", CandidateColor),
+            (MotionDebugLayers.Transitions, "Transition", TransitionColor), (MotionDebugLayers.History, "Path history", HistoryColor),
             (MotionDebugLayers.Velocity, "Current velocity", VelocityColor), (MotionDebugLayers.Velocity, "Desired velocity", DesiredColor), (MotionDebugLayers.PoseFeatures, "Pose features", FeatureColor),
             (MotionDebugLayers.FootLocking, "Locked foot", LockColor), (MotionDebugLayers.RootOffset, "Root offset", OffsetColor),
         };
@@ -524,12 +653,14 @@ namespace Posefinder.Unity
         void OnGUI()
         {
             if (Event.current.type != EventType.Repaint || _character.Matcher is not { Clip: >= 0 } matcher) return;
+            bool legend = IsFirstWith(MotionDebugLayers.Legend), status = IsFirstWith(MotionDebugLayers.Status), panel = IsFirstWith(MotionDebugLayers.Panel);
+            if (!legend && !status && !panel) return;
             const float Line = 18f, Width = 330f;
             var plain = new GUIStyle(GUI.skin.label) { fontSize = 12, padding = new RectOffset(), alignment = TextAnchor.MiddleLeft, normal = { textColor = new Color(0.86f, 0.88f, 0.91f) } };
             var title = new GUIStyle(plain) { fontStyle = FontStyle.Bold, normal = { textColor = Color.white } };
             var number = new GUIStyle(plain) { alignment = TextAnchor.MiddleRight };
-            if (IsFirstWith(MotionDebugLayers.Legend)) Legend(plain, Line);
-            if (!IsFirstWith(MotionDebugLayers.Panel)) return;
+            if (legend || status) Corner(legend, status, panel ? Width + 58f : 22f, plain, title);
+            if (!panel) return;
 
             IReadOnlyList<Candidate> closest = Closest();
             IReadOnlyList<(string channel, float cost)> costs = Costs();
@@ -593,19 +724,54 @@ namespace Posefinder.Unity
         /// <summary>Color scale from green for low to red for high costs.</summary>
         static Color Heat(float share) => Color.HSVToRGB(Mathf.Lerp(0.36f, 0f, share), 0.72f, 0.86f);
 
-        void Legend(GUIStyle style, float line)
+        /// <summary>The current clip, the names of its tags and its cost in the last search. The cost is empty while a module plays the clip.</summary>
+        public (string clip, string tags, string cost) Status()
         {
+            if (_character.Matcher is not { Clip: >= 0 } matcher) return ("", "", "");
+            if (_statusClip != matcher.Clip || _statusTags != matcher.Data.Database.Tags[matcher.NearestFrame] || _statusIn != matcher.Data)
+            {
+                (_statusClip, _statusTags, _statusIn) = (matcher.Clip, matcher.Data.Database.Tags[matcher.NearestFrame], matcher.Data);
+                _tagText = "";
+                IReadOnlyList<string> names = _character.Database != null ? _character.Database.TagNames : Array.Empty<string>();
+                for (int i = 0; i < names.Count; i++) if ((_statusTags & 1UL << i) != 0) _tagText += _tagText.Length > 0 ? ", " + names[i] : names[i];
+            }
+            return (matcher.ClipRange.Name, _tagText, matcher.IsHeld ? "" : $"{matcher.LastResult.Cost:F1}");
+        }
+
+        int _statusClip = -1;
+        ulong _statusTags;
+        MotionData? _statusIn;
+        string _tagText = "";
+
+        /// <summary>Legend and status in the lower left corner, beside the panel if it is visible.</summary>
+        void Corner(bool legend, bool status, float left, GUIStyle plain, GUIStyle title)
+        {
+            const float Line = 16f;
+            GUIStyle small = new(plain) { fontSize = 11 }, name = new(title) { fontSize = 11 };
             int count = 0;
-            foreach ((MotionDebugLayers layer, _, _) in Colors) if (Has(layer)) count++;
+            if (legend) foreach ((MotionDebugLayers layer, _, _) in Colors) if (Has(layer)) count++;
+            float bottom = Screen.height - 18f;
+            if (status)
+            {
+                (string clip, string tags, string cost) = Status();
+                var text = new GUIContent(clip);
+                float wide = name.CalcSize(text).x, tagged = tags.Length > 0 ? small.CalcSize(new GUIContent(tags)).x + 16f : 0f;
+                var row = new Rect(left, bottom - Line, wide + 1f, Line);
+                Fill(new Rect(left - 10f, row.y - 4f, wide + tagged + (cost.Length > 0 ? 82f : 20f), Line + 8f), new Color(0.07f, 0.08f, 0.10f, 0.6f));
+                name.Draw(row, text, false, false, false, false);
+                small.Draw(new Rect(left + wide + 16f, row.y, tagged, Line), tags, false, false, false, false);
+                if (cost.Length > 0) small.Draw(new Rect(left + wide + tagged + 16f, row.y, 60f, Line), "Cost " + cost, false, false, false, false);
+                bottom -= Line + 14f;
+            }
             if (count == 0) return;
-            var row = new Rect(Screen.width - 172f, 22f, 150f, line);
-            Fill(new Rect(row.x - 12f, 12f, 172f, count * line + 20f), new Color(0.07f, 0.08f, 0.10f, 0.82f));
-            foreach ((MotionDebugLayers layer, string name, Color color) in Colors)
+            var line = new Rect(left, bottom - count * Line, 120f, Line);
+            Fill(new Rect(left - 10f, line.y - 4f, 142f, count * Line + 8f), new Color(0.07f, 0.08f, 0.10f, 0.6f));
+            foreach ((MotionDebugLayers layer, string label, Color color) in Colors)
             {
                 if (!Has(layer)) continue;
-                Fill(new Rect(row.x, row.y + line * 0.5f - 1.5f, 18f, 3f), color);
-                style.Draw(new Rect(row.x + 26f, row.y, row.width, line), name, false, false, false, false);
-                row.y += line;
+                Fill(new Rect(line.x, line.y + Line * 0.5f - 1.5f, 14f, 3f), color);
+                small.Draw(new Rect(line.x + 22f, line.y, line.width, Line), label, false, false, false, false);
+                line.y += Line;
             }
         }
 

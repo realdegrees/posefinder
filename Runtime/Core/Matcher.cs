@@ -150,6 +150,8 @@ namespace Posefinder
         /// <summary>Query of the last search, for debugging.</summary>
         public float[] LastQuery { get; private set; } = Array.Empty<float>();
         public TagFilter LastFilter { get; private set; }
+        /// <summary>Number of searches so far.</summary>
+        public int Searches { get; private set; }
 
         public Matcher(MotionData data) => Data = data;
 
@@ -329,6 +331,7 @@ namespace Posefinder
             if (LastQuery.Length != schema.Stride) LastQuery = new float[schema.Stride];
             row.Slice(0, schema.Stride).CopyTo(LastQuery);
             LastFilter = filter;
+            Searches++;
 
             // The clip ends before the next regular search.
             bool ending = current >= 0 && !ClipRange.Loops && ClipRange.End - 1 - current <= Settings.SearchInterval * ClipRange.FrameRate;

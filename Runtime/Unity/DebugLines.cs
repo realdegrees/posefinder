@@ -31,14 +31,16 @@ namespace Posefinder.Unity
         public void Line(Vector3 from, Vector3 to, Color color, float width) => Segment(from, to, color, color, width, width);
 
         /// <summary>A smooth line through points, fading from one opacity to another.</summary>
-        public void Curve(IReadOnlyList<Vector3> points, int count, Color color, float width, float alphaFrom, float alphaTo)
+        /// <param name="end">Share of the line at its end over which it fades out.</param>
+        public void Curve(IReadOnlyList<Vector3> points, int count, Color color, float width, float alphaFrom, float alphaTo, float end = 0f)
         {
             int first = _positions.Count;
             for (int i = 0; i < count; i++)
             {
                 Vector3 along = points[Mathf.Min(i + 1, count - 1)] - points[Mathf.Max(i - 1, 0)];
                 if (along.sqrMagnitude < 1e-10f) along = Vector3.forward * 1e-3f;
-                color.a = Mathf.Lerp(alphaFrom, alphaTo, i / (count - 1f));
+                float share = i / (count - 1f);
+                color.a = Mathf.Lerp(alphaFrom, alphaTo, share) * (end > 0f ? Mathf.Clamp01((1f - share) / end) : 1f);
                 Pair(points[i], along, color, width);
                 if (i > 0) Quad(first + i * 2 - 2);
             }

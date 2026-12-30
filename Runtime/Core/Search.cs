@@ -209,12 +209,12 @@ namespace Posefinder
             foreach (ClipRange clip in db.Clips)
             {
                 int best = -1;
-                float least = float.PositiveInfinity;
+                float least = found < frames.Length ? float.PositiveInfinity : costs[found - 1];
                 for (int frame = clip.Start; frame < clip.End; frame++)
                 {
                     if (!allowed.Allows(db.Tags[frame])) continue;
                     float cost = 0f;
-                    for (int i = 0; i < stride; i++)
+                    for (int i = 0; i < stride && cost < least; i++)
                     {
                         float off = db.Rows[frame * stride + i] - query[i];
                         cost += off * off;
