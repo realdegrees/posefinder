@@ -8,7 +8,19 @@ using UnityEngine.Animations;
 
 namespace Posefinder.Unity
 {
-    enum BodyPart : byte { Legs, Spine, Neck, Head, Arms }
+    /// <summary>Determines how a bone is combined with the clip.</summary>
+    enum BodyPart : byte
+    {
+        /// <summary>Pelvis and legs, blended before the torso.</summary>
+        Legs,
+        /// <summary>Rotated together toward the target of the chest.</summary>
+        Spine,
+        Neck,
+        /// <summary>Rotated in world space.</summary>
+        Head,
+        /// <summary>Arms, fingers, eyes, jaw and transforms outside the Humanoid skeleton.</summary>
+        Free,
+    }
 
     /// <summary>Determines the source of the torso rotation.</summary>
     enum ChestOwner : byte
@@ -28,15 +40,13 @@ namespace Posefinder.Unity
     {
         public TransformStreamHandle Bone;
         public BodyPart Part;
-        /// <summary>Whether position and scale are animated, as for the hips and additional transforms.</summary>
+        /// <summary>Whether position and scale are animated, as for the hips and transforms outside the Humanoid skeleton.</summary>
         public bool Moves, Scales;
         /// <summary>Upper arm.</summary>
         public bool Lifts;
         /// <summary>Shoulder to hand. These bones are blended after the lean compensation and recorded from the final pose, since Unity redistributes the arm twist
         /// between them.</summary>
         public bool Late;
-        /// <summary>Whether the bone belongs to the right arm.</summary>
-        public bool Right;
 
         public static Transform Chest(Animator animator)
         {
@@ -45,55 +55,35 @@ namespace Posefinder.Unity
             throw new System.InvalidOperationException($"{animator.name} has no spine bone.");
         }
 
-        /// <summary>All controlled bones, parents before children.</summary>
-        public static NativeArray<BodyJoint> Of(Animator animator, AvatarMask? mask)
+        /// <summary>All bones of the Humanoid skeleton except eyes and jaw, parents before children.</summary>
+        /// <param name="bones">Receives the <see cref="HumanBodyBones"/> of each joint.</param>
+        public static void Collect(Animator animator, List<BodyJoint> joints, List<int> bones)
         {
-            var parts = new Dictionary<Transform, BodyPart>();
-            bool Has(AvatarMaskBodyPart part) => mask == null || mask.GetHumanoidBodyPartActive(part);
+            var found = new Dictionary<Transform, HumanBodyBones>();
             for (var bone = HumanBodyBones.Hips; bone < HumanBodyBones.LastBone; bone++)
-            {
-                Transform at = animator.GetBoneTransform(bone);
-                if (at == null || bone is HumanBodyBones.LeftEye or HumanBodyBones.RightEye or HumanBodyBones.Jaw) continue;
-                switch (bone)
-                {
-                    case HumanBodyBones.Hips or HumanBodyBones.LeftUpperLeg or HumanBodyBones.RightUpperLeg or HumanBodyBones.LeftLowerLeg or HumanBodyBones.RightLowerLeg
-                        or HumanBodyBones.LeftFoot or HumanBodyBones.RightFoot or HumanBodyBones.LeftToes or HumanBodyBones.RightToes:
-                        parts[at] = BodyPart.Legs;
-                        break;
-                    case HumanBodyBones.Spine or HumanBodyBones.Chest or HumanBodyBones.UpperChest:
-                        parts[at] = BodyPart.Spine;
-                        break;
-                    case HumanBodyBones.Neck:
-                        parts[at] = BodyPart.Neck;
-                        break;
-                    case HumanBodyBones.Head:
-                        parts[at] = BodyPart.Head;
-                        break;
-                    case HumanBodyBones.LeftShoulder or HumanBodyBones.LeftUpperArm or HumanBodyBones.LeftLowerArm or HumanBodyBones.LeftHand:
-                        if (Has(AvatarMaskBodyPart.LeftArm)) parts[at] = BodyPart.Arms;
-                        break;
-                    case HumanBodyBones.RightShoulder or HumanBodyBones.RightUpperArm or HumanBodyBones.RightLowerArm or HumanBodyBones.RightHand:
-                        if (Has(AvatarMaskBodyPart.RightArm)) parts[at] = BodyPart.Arms;
-                        break;
-                    default:
-                        if (Has(bone >= HumanBodyBones.RightThumbProximal ? AvatarMaskBodyPart.RightFingers : AvatarMaskBodyPart.LeftFingers)) parts[at] = BodyPart.Arms;
-                        break;
-                }
-            }
-            var human = new HashSet<Transform>(parts.Keys);
-            for (int i = 0; mask != null && i < mask.transformCount; i++)
-                if (mask.GetTransformActive(i) && animator.transform.Find(mask.GetTransformPath(i)) is { } extra && extra != animator.transform && !human.Contains(extra))
-                    parts[extra] = BodyPart.Arms;
-            var joints = new List<BodyJoint>();
-            Transform hips = animator.GetBoneTransform(HumanBodyBones.Hips);
-            Transform left = animator.GetBoneTransform(HumanBodyBones.LeftUpperArm), right = animator.GetBoneTransform(HumanBodyBones.RightUpperArm);
-            Transform rightShoulder = animator.GetBoneTransform(HumanBodyBones.RightShoulder) is { } shoulder && shoulder != null ? shoulder : right;
-            Transform leftHand = animator.GetBoneTransform(HumanBodyBones.LeftHand), rightHand = animator.GetBoneTransform(HumanBodyBones.RightHand);
+                if (!IsFace(bone) && animator.GetBoneTransform(bone) is { } at && at != null) found[at] = bone;
             foreach (Transform at in animator.GetComponentsInChildren<Transform>())
-                if (parts.TryGetValue(at, out BodyPart part))
-                    joints.Add(new BodyJoint { Bone = animator.BindStreamTransform(at), Part = part, Moves = at == hips || !human.Contains(at), Scales = !human.Contains(at), Lifts = part == BodyPart.Arms && (at == left || at == right), Late = part == BodyPart.Arms && (leftHand.IsChildOf(at) || rightHand.IsChildOf(at)), Right = at.IsChildOf(rightShoulder) });
-            return new NativeArray<BodyJoint>(joints.ToArray(), Allocator.Persistent);
+            {
+                if (!found.TryGetValue(at, out HumanBodyBones bone)) continue;
+                AvatarMaskBodyPart part = PoseMask.PartOf(bone);
+                bool arm = part is AvatarMaskBodyPart.LeftArm or AvatarMaskBodyPart.RightArm;
+                joints.Add(new BodyJoint
+                {
+                    Bone = animator.BindStreamTransform(at), Moves = bone == HumanBodyBones.Hips, Late = arm, Lifts = bone is HumanBodyBones.LeftUpperArm or HumanBodyBones.RightUpperArm,
+                    Part = part switch
+                    {
+                        AvatarMaskBodyPart.Root or AvatarMaskBodyPart.LeftLeg or AvatarMaskBodyPart.RightLeg => BodyPart.Legs,
+                        AvatarMaskBodyPart.Body => BodyPart.Spine,
+                        AvatarMaskBodyPart.Head => bone == HumanBodyBones.Neck ? BodyPart.Neck : BodyPart.Head,
+                        _ => BodyPart.Free,
+                    },
+                });
+                bones.Add((int)bone);
+            }
         }
+
+        /// <summary>Eyes and jaw are only bound if a mask has a weight for them.</summary>
+        public static bool IsFace(HumanBodyBones bone) => bone is HumanBodyBones.LeftEye or HumanBodyBones.RightEye or HumanBodyBones.Jaw;
     }
 
     /// <summary>Two-bone inverse kinematics for an arm.</summary>
@@ -190,8 +180,8 @@ namespace Posefinder.Unity
         Vector2 _elapsed, _duration;
         /// <summary>Whether a transition starts in this step.</summary>
         public bool CutLegs, CutAbove;
-        /// <summary>Whether fingers and additional transforms were already recorded in this step.</summary>
-        public bool ArmsNoted;
+        /// <summary>Whether the free bones except the arms were already recorded in this step.</summary>
+        public bool FreeNoted;
 
         public void Cut(int half, float seconds)
         {
@@ -226,12 +216,14 @@ namespace Posefinder.Unity
         /// <summary>Rotations of the simulated root, of the rendered root and of the aim direction.</summary>
         public Quaternion Facing, Rendered, Aim;
         public float Swing;
-        /// <summary>Weights of the clip on arms and fingers, left and right.</summary>
-        public Vector2 Arms, Hands;
-        /// <summary>Weights of the clip on torso and head.</summary>
+        /// <summary>Weights of the clip on the chest and the head, which are rotated in world space.</summary>
         public float Chest, Head;
-        /// <summary>Progress of the release, and the torso and head weights of the base pose.</summary>
+        /// <summary>Progress of the release, and the weights of the base pose on the chest and the head.</summary>
         public float Release, AfterChest, AfterHead;
+        /// <summary>Whether a mask has a weight for the pelvis, the legs or the neck.</summary>
+        public bool Lower;
+        /// <summary>Factor for the weights of the arms, by which an action leaves the arm swing to the locomotion.</summary>
+        public float ArmShare;
         /// <summary>Whether the clip is an action, and the weights of the hand stabilization and the added locomotion.</summary>
         public bool Acts;
         public float Keep, AddedRotation, AddedLean;
@@ -251,8 +243,12 @@ namespace Posefinder.Unity
         /// <summary>Accessed by reference: a handle caches its binding on first use, which would be lost in a copy.</summary>
         public NativeArray<BodyJoint> Joints;
         public NativeArray<BodyMemory> Memory;
+        /// <summary>Weight of the clip on each joint, and the weight after the release.</summary>
+        public NativeArray<Vector2> Weights;
         public NativeArray<BodyBlend> Blend;
         public NativeArray<BodyInput> Input;
+        /// <summary>Joints of the hands.</summary>
+        public int LeftHand, RightHand;
         public BodyArm Left, Right;
         public SpineHandles Spine;
         public TransformStreamHandle Pelvis;
@@ -277,7 +273,7 @@ namespace Posefinder.Unity
             if (!Fresh) return;
             BodyBlend blend = Blend[0];
             blend.CutLegs = blend.CutAbove = false;
-            blend.ArmsNoted = Now.Who != ChestOwner.Search;
+            blend.FreeNoted = Now.Who != ChestOwner.Search;
             Blend[0] = blend;
         }
 
@@ -294,14 +290,16 @@ namespace Posefinder.Unity
             int chest = Spine.Count - 1;
             Quaternion ofRun = Spine[chest].GetRotation(stream), ofClip = Spine[chest].GetRotation(clip);
             Quaternion look = Spine.HasHead ? Spine.Head.GetRotation(stream) : Quaternion.identity;
-            for (int i = 0; i < Joints.Length; i++)
+            for (int i = 0; i < Joints.Length && (Now.Legs || Now.Lower); i++)
             {
                 ref BodyJoint joint = ref Joint(i);
-                if (joint.Part == BodyPart.Arms || !Now.Legs || joint.Part == BodyPart.Head) continue;
-                joint.Bone.SetLocalRotation(stream, joint.Bone.GetLocalRotation(clip));
-                if (joint.Moves) joint.Bone.SetLocalPosition(stream, joint.Bone.GetLocalPosition(clip));
+                if (joint.Part is BodyPart.Free or BodyPart.Head || joint.Part == BodyPart.Spine && !Now.Legs) continue;
+                float weight = Now.Legs ? 1f : WeightOf(i);
+                if (weight <= 0f) continue;
+                joint.Bone.SetLocalRotation(stream, Mix(joint.Bone.GetLocalRotation(stream), joint.Bone.GetLocalRotation(clip), weight));
+                if (joint.Moves) joint.Bone.SetLocalPosition(stream, Vector3.Lerp(joint.Bone.GetLocalPosition(stream), joint.Bone.GetLocalPosition(clip), weight));
             }
-            LayArms(stream, clip);
+            LayFree(stream, clip);
 
             MovePelvis(stream, Now.Who == ChestOwner.Raised && Now.Acts && Now.PelvisHeight > 0f ? (Pelvis.GetPosition(clip).y - Pelvis.GetPosition(stream).y) * Now.PelvisHeight : 0f);
             // The torso compensates for the rendered pelvis, so the lower body is blended first.
@@ -350,8 +348,8 @@ namespace Posefinder.Unity
                 Vector3 left = Left.Hand.GetPosition(stream) + off, right = Right.Hand.GetPosition(stream) + off;
                 Quaternion leftTurned = Left.Hand.GetRotation(stream), rightTurned = Right.Hand.GetRotation(stream);
                 Spine.Bend(stream, wanted, Now.Shares);
-                Left.Reach(stream, left, leftTurned, Now.Keep * Now.Arms.x);
-                Right.Reach(stream, right, rightTurned, Now.Keep * Now.Arms.y);
+                Left.Reach(stream, left, leftTurned, Now.Keep * WeightOf(LeftHand));
+                Right.Reach(stream, right, rightTurned, Now.Keep * WeightOf(RightHand));
             }
             if (runs > 0f) Lift(stream, RestPose.Angles(Quaternion.Inverse(Now.Facing) * ofClip * Straight).y, swing.y * Now.Swing, runs);
             if (Spine.HasHead) Spine.Head.SetRotation(stream, look);
@@ -382,16 +380,16 @@ namespace Posefinder.Unity
 
         static Quaternion Mix(Quaternion from, Quaternion to, float share) => share <= 0f ? from : share >= 1f ? to : Quaternion.Slerp(from, to, share);
 
-        /// <summary>Weight of the clip on a bone. Additional transforms always follow the clip.</summary>
-        float HoldOf(in BodyJoint joint)
+        /// <summary>Weight of the clip on a joint.</summary>
+        float WeightOf(int i)
         {
-            if (joint.Scales) return 1f;
-            Vector2 of = joint.Late ? Now.Arms : Now.Hands;
-            return joint.Right ? of.y : of.x;
+            Vector2 weight = Weights[i];
+            if (Joint(i).Late) weight.x *= Now.ArmShare;
+            return Now.Release > 0f ? Mathf.Lerp(weight.x, weight.y, Now.Release) : weight.x;
         }
 
-        /// <summary>Applies the clip to arms, fingers and additional transforms. Each bone is read and written once.</summary>
-        void LayArms(AnimationStream stream, AnimationStream clip)
+        /// <summary>Applies the clip to all bones that are not blended with the torso or the legs. Each bone is read and written once.</summary>
+        void LayFree(AnimationStream stream, AnimationStream clip)
         {
             BodyBlend blend = Blend[0];
             bool fresh = Fresh, note = fresh && blend.DeltaTime > 0f, known = blend.Known > 0;
@@ -399,11 +397,12 @@ namespace Posefinder.Unity
             for (int i = 0; i < Joints.Length; i++)
             {
                 ref BodyJoint joint = ref Joint(i);
-                if (joint.Part != BodyPart.Arms) continue;
-                float hold = HoldOf(joint);
+                if (joint.Part != BodyPart.Free) continue;
+                float hold = WeightOf(i);
                 Quaternion turned = hold > 0f ? joint.Bone.GetLocalRotation(clip) : joint.Bone.GetLocalRotation(stream);
                 if (hold > 0f && hold < 1f) turned = Quaternion.Slerp(joint.Bone.GetLocalRotation(stream), turned, hold);
-                Vector3 at = joint.Moves ? joint.Bone.GetLocalPosition(clip) : default;
+                Vector3 at = default;
+                if (joint.Moves) at = hold >= 1f ? joint.Bone.GetLocalPosition(clip) : Vector3.Lerp(joint.Bone.GetLocalPosition(stream), joint.Bone.GetLocalPosition(clip), hold);
                 if (!joint.Late)
                 {
                     BodyMemory memory = Memory[i];
@@ -422,7 +421,7 @@ namespace Posefinder.Unity
                 }
                 joint.Bone.SetLocalRotation(stream, turned);
                 if (joint.Moves) joint.Bone.SetLocalPosition(stream, at);
-                if (joint.Scales) joint.Bone.SetLocalScale(stream, joint.Bone.GetLocalScale(clip));
+                if (joint.Scales && hold > 0f) joint.Bone.SetLocalScale(stream, Vector3.Lerp(joint.Bone.GetLocalScale(stream), joint.Bone.GetLocalScale(clip), hold));
             }
         }
 
@@ -449,7 +448,7 @@ namespace Posefinder.Unity
             float lean = RestPose.Angles(HasTorso ? Quaternion.Inverse(State->Now.Torso) * stands : stands).y - step;
             Quaternion lift = Quaternion.AngleAxis((lean - hold) * share, stands * Vector3.right);
             for (int i = 0; i < Joints.Length; i++)
-                if (Joint(i).Lifts) Joint(i).Bone.SetRotation(stream, Quaternion.Slerp(Quaternion.identity, lift, HoldOf(Joint(i))) * Joint(i).Bone.GetRotation(stream));
+                if (Joint(i).Lifts) Joint(i).Bone.SetRotation(stream, Quaternion.Slerp(Quaternion.identity, lift, WeightOf(i)) * Joint(i).Bone.GetRotation(stream));
         }
 
         /// <summary>Blends the extrapolated pose of the previous source with the current pose.</summary>
@@ -462,7 +461,7 @@ namespace Posefinder.Unity
             for (int i = 0; i < Joints.Length; i++)
             {
                 ref BodyJoint joint = ref Joint(i);
-                if (joint.Part == BodyPart.Legs != legs || joint.Part == BodyPart.Arms && !joint.Late && Now.Who != ChestOwner.Search) continue;
+                if (joint.Part == BodyPart.Legs != legs || joint.Part == BodyPart.Free && !joint.Late && Now.Who != ChestOwner.Search) continue;
                 BodyMemory memory = Memory[i];
                 if (fresh)
                 {
@@ -498,7 +497,7 @@ namespace Posefinder.Unity
             for (int i = 0; i < Joints.Length; i++)
             {
                 ref BodyJoint joint = ref UnsafeUtility.ArrayElementAsRef<BodyJoint>(Joints.GetUnsafePtr(), i);
-                if (blend.ArmsNoted && joint.Part == BodyPart.Arms && !joint.Late) continue;
+                if (blend.FreeNoted && joint.Part == BodyPart.Free && !joint.Late) continue;
                 BodyMemory memory = Memory[i];
                 memory.Note(joint.Bone.GetLocalRotation(stream), blend.Known > 0, blend.DeltaTime);
                 if (joint.Moves) memory.Note(joint.Bone.GetLocalPosition(stream), blend.Known > 0, blend.DeltaTime);

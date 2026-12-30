@@ -47,8 +47,9 @@ namespace Posefinder.Editor
         void OnGUI()
         {
             EditorGUILayout.LabelField("Exports the animation clips of a local copy of Epic's Game Animation Sample with the matching version of Unreal Engine and imports them into this project. "
-                + "The clips are subject to the Fab Standard License and must not be redistributed as assets.", EditorStyles.wordWrappedLabel);
+                + "The clips are provided by Epic Games under the Fab Standard License.", EditorStyles.wordWrappedLabel);
             if (EditorGUILayout.LinkButton("Open the Game Animation Sample on Fab")) Application.OpenURL(SampleClips.Page);
+            if (EditorGUILayout.LinkButton("Fab Standard License")) Application.OpenURL("https://www.fab.com/eula");
             EditorGUILayout.Space();
             using (new EditorGUI.DisabledScope(_sample is { Running: true }))
             {

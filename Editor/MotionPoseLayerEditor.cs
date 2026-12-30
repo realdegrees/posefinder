@@ -1,6 +1,7 @@
 #nullable enable
 using Posefinder.Unity;
 using UnityEditor;
+using UnityEditorInternal;
 using UnityEngine;
 
 namespace Posefinder.Editor
@@ -25,17 +26,15 @@ namespace Posefinder.Editor
         {
             var layer = (MotionPoseLayer)target;
             serializedObject.Update();
-            EditorGUILayout.LabelField("Base Pose", EditorStyles.boldLabel);
-            Pose("_standing", "Standing");
-            Pose("_moving", "Moving");
-            Pose("_crouched", "Crouched");
-            Field("_mask", "Avatar Mask");
+            _poses ??= Poses();
+            _poses.DoLayoutList();
+            Unknown(layer);
 
             Header("Locomotion Influence");
             Field("_locomotionWeight", "Base Pose");
             Field("_aimLocomotionWeight", "Aim Pose");
 
-            Header("Action Blending");
+            Header("Locomotion During Actions");
             SerializedProperty blend = Of("_actionBlend");
             foreach ((string name, string label) in new[] { ("TorsoRotation", "Torso Rotation"), ("TorsoLean", "Torso Lean"), ("PelvisHeight", "Pelvis Height"), ("ArmSwing", "Arm Swing"), ("Stabilization", "Hand Stabilization"),
                 ("Release", "Release"), ("ReleaseTime", "Release Time") })
@@ -51,50 +50,51 @@ namespace Posefinder.Editor
                 Value(twist, "StepAngle", "Step Angle", "Angle in degrees by which the aim direction may change while standing before the character turns in place.");
                 Value(twist, "HalfLife", "Pelvis Half-Life", "Time in seconds in which the pelvis covers half of a rotation.");
                 Field("_spineWeights", "Spine Weights");
+                Field("_baseMask", "Default Base Mask");
+                Field("_playMask", "Default Play Mask");
             }
             serializedObject.ApplyModifiedProperties();
             if (Application.isPlaying) Playing(layer);
         }
 
-        static readonly (string field, string name, string tip)[] Parts =
+        /// <summary>Reports tags that the database of the character does not contain.</summary>
+        static void Unknown(MotionPoseLayer layer)
         {
-            ("LeftArm", "L", "Weight of the clip on the left arm. 0 leaves the arm to the locomotion."),
-            ("RightArm", "R", "Weight of the clip on the right arm. 0 leaves the arm to the locomotion."),
-            ("LeftHand", "L", "Weight of the clip on the fingers of the left hand."),
-            ("RightHand", "R", "Weight of the clip on the fingers of the right hand."),
-            ("Torso", "", "Weight of the clip on the rotation of the torso."),
-            ("Head", "", "Weight of the clip on the rotation of the head."),
-        };
+            MotionDatabase? database = layer.TryGetComponent(out MotionCharacter character) ? character.Database : null;
+            if (database == null) return;
+            foreach (BasePose pose in layer.BasePoses)
+                foreach (string tag in (pose.Tags ?? "").Split(','))
+                    if (tag.Trim().Length > 0 && !database.HasTag(tag.Trim())) EditorGUILayout.HelpBox($"{database.name} does not contain the tag \"{tag.Trim()}\".", MessageType.Warning);
+        }
 
-        /// <summary>The clip and its weight on each part of the body.</summary>
-        void Pose(string name, string label)
+        ReorderableList? _poses;
+
+        /// <summary>The list of base poses, two lines per entry: clip and mask, and the conditions.</summary>
+        ReorderableList Poses()
         {
-            SerializedProperty hold = Of(name);
-            EditorGUILayout.PropertyField(hold.FindPropertyRelative("Clip"), new GUIContent(label, hold.tooltip));
-            if (hold.FindPropertyRelative("Clip").objectReferenceValue == null) return;
-            Rect line = EditorGUI.IndentedRect(EditorGUILayout.GetControlRect());
-            line.xMin += 14f;
-            float was = EditorGUIUtility.labelWidth, wide = (line.width - 12f) / 6f;
-            int indent = EditorGUI.indentLevel;
-            EditorGUI.indentLevel = 0;
-            for (int i = 0; i < Parts.Length; i++)
+            SerializedProperty poses = Of("_basePoses");
+            float line = EditorGUIUtility.singleLineHeight, gap = EditorGUIUtility.standardVerticalSpacing;
+            return new ReorderableList(serializedObject, poses, true, true, true, true)
             {
-                (string field, string side, string tip) = Parts[i];
-                string of = i switch { 0 => "Arms L", 2 => "Hands L", 4 => "Torso", 5 => "Head", _ => side };
-                SerializedProperty part = hold.FindPropertyRelative(field);
-                // The left fields carry the label of the pair and are wider.
-                float from = i switch { 0 => 0f, 1 => 1.3f, 2 => 2f, 3 => 3.4f, 4 => 4.1f, _ => 5.1f }, to = i switch { 0 => 1.3f, 1 => 2f, 2 => 3.4f, 3 => 4.1f, 4 => 5.1f, _ => 6f };
-                var at = new Rect(line.x + from * wide, line.y, (to - from) * wide - 4f + (i == 5 ? 12f : 0f), line.height);
-                EditorGUIUtility.labelWidth = EditorStyles.label.CalcSize(new GUIContent(of)).x + 4f;
-                EditorGUI.BeginChangeCheck();
-                EditorGUI.showMixedValue = part.hasMultipleDifferentValues;
-                float now = EditorGUI.FloatField(at, new GUIContent(of, tip), part.floatValue);
-                EditorGUI.showMixedValue = false;
-                if (EditorGUI.EndChangeCheck()) part.floatValue = Mathf.Clamp01(now);
-            }
-            EditorGUIUtility.labelWidth = was;
-            EditorGUI.indentLevel = indent;
-            EditorGUILayout.Space(3f);
+                elementHeight = 2f * line + gap + 8f,
+                drawHeaderCallback = at => EditorGUI.LabelField(at, new GUIContent("Base Poses", poses.tooltip)),
+                drawElementCallback = (at, i, _, _) =>
+                {
+                    SerializedProperty pose = poses.GetArrayElementAtIndex(i);
+                    float half = (at.width - 8f) * 0.5f, was = EditorGUIUtility.labelWidth;
+                    void Cell(string field, string label, int column, int row)
+                    {
+                        SerializedProperty of = pose.FindPropertyRelative(field);
+                        EditorGUIUtility.labelWidth = column == 0 ? 72f : 40f;
+                        EditorGUI.PropertyField(new Rect(at.x + column * (half + 8f), at.y + 4f + row * (line + gap), half, line), of, new GUIContent(label, of.tooltip));
+                    }
+                    Cell(nameof(BasePose.Clip), "Clip", 0, 0);
+                    Cell(nameof(BasePose.Mask), "Mask", 1, 0);
+                    Cell(nameof(BasePose.MinSpeed), "Min Speed", 0, 1);
+                    Cell(nameof(BasePose.Tags), "Tags", 1, 1);
+                    EditorGUIUtility.labelWidth = was;
+                },
+            };
         }
 
         static void Value(SerializedProperty of, string name, string label, string tip)

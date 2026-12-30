@@ -19,55 +19,37 @@ namespace Posefinder.Unity
         public AimAxis(Transform bone, Vector3 axis) => (Bone, Axis) = (bone, axis);
     }
 
-    /// <summary>A clip with its weight on each part of the body, from 0 to 1. The remainder is controlled by the locomotion. Omitted weights use defaults: the
-    /// weight of a hand is 1 if its arm has a weight, the torso follows the clip except in a moving base pose, and the head follows the clip only in a played
-    /// pose.</summary>
+    /// <summary>A clip and the mask that defines its weight on each bone. The remainder is controlled by the locomotion.</summary>
     [Serializable]
     public struct LayerPose : IEquatable<LayerPose>
     {
-        const float Fits = float.NaN;
-
         public AnimationClip? Clip;
-        [Range(0f, 1f)] public float LeftArm, RightArm;
-        /// <summary>Weights of the fingers. Additional transforms of the mask always follow the clip.</summary>
-        [Range(0f, 1f)] public float LeftHand, RightHand;
-        /// <summary>Weight of the torso rotation. For aimed poses it is also the weight of the alignment.</summary>
-        [Range(0f, 1f)] public float Torso;
-        [Range(0f, 1f)] public float Head;
+        /// <summary>If empty, the default mask of the <see cref="MotionPoseLayer"/> is used.</summary>
+        public PoseMask? Mask;
 
-        public LayerPose(AnimationClip? clip, float leftArm = 1f, float rightArm = 1f, float? leftHand = null, float? rightHand = null, float? torso = null, float? head = null)
-        {
-            Clip = clip;
-            LeftArm = leftArm;
-            RightArm = rightArm;
-            LeftHand = leftHand ?? Fits;
-            RightHand = rightHand ?? Fits;
-            Torso = torso ?? Fits;
-            Head = head ?? Fits;
-        }
+        public LayerPose(AnimationClip? clip, PoseMask? mask = null) => (Clip, Mask) = (clip, mask);
 
         public static implicit operator LayerPose(AnimationClip? clip) => new(clip);
 
-        /// <summary>Replaces omitted weights by defaults.</summary>
-        internal LayerPose Fitted(float chest, float head)
-        {
-            LayerPose fitted = this;
-            if (float.IsNaN(LeftHand)) fitted.LeftHand = LeftArm > 0f ? 1f : 0f;
-            if (float.IsNaN(RightHand)) fitted.RightHand = RightArm > 0f ? 1f : 0f;
-            if (float.IsNaN(Torso)) fitted.Torso = chest;
-            if (float.IsNaN(Head)) fitted.Head = head;
-            return fitted;
-        }
+        public readonly bool Equals(LayerPose other) => Clip == other.Clip && Mask == other.Mask;
+    }
 
-        /// <summary>Interpolates the weights. The clip is taken from the first pose.</summary>
-        internal static LayerPose Between(in LayerPose a, in LayerPose b, float share) => share <= 0f ? a : new(a.Clip, Mathf.Lerp(a.LeftArm, b.LeftArm, share),
-            Mathf.Lerp(a.RightArm, b.RightArm, share), Mathf.Lerp(a.LeftHand, b.LeftHand, share), Mathf.Lerp(a.RightHand, b.RightHand, share),
-            Mathf.Lerp(a.Torso, b.Torso, share), Mathf.Lerp(a.Head, b.Head, share));
+    /// <summary>A base pose and the conditions under which it is used.</summary>
+    [Serializable]
+    public struct BasePose : IEquatable<BasePose>
+    {
+        [Tooltip("Clip of the pose. If empty, the clip of the first entry is used.")]
+        public AnimationClip? Clip;
+        [Tooltip("Weight of the clip on each bone. If empty, the default mask is used.")]
+        public PoseMask? Mask;
+        [Tooltip("Speed of the character in metres per second from which the pose is used. 0 uses it at every speed.")]
+        [Min(0f)] public float MinSpeed;
+        [Tooltip("The pose is only used while the character requests clips with one of these comma-separated tags, for example crouch. Empty uses it always.")]
+        public string Tags;
 
-        internal LayerWeights Weights => new(LeftArm, RightArm, LeftHand, RightHand, Torso, Head, 0f);
+        public BasePose(AnimationClip? clip, PoseMask? mask = null, float minSpeed = 0f, string tags = "") => (Clip, Mask, MinSpeed, Tags) = (clip, mask, minSpeed, tags);
 
-        public bool Equals(LayerPose other) => Clip == other.Clip && LeftArm == other.LeftArm && RightArm == other.RightArm && LeftHand == other.LeftHand
-            && RightHand == other.RightHand && Torso == other.Torso && Head == other.Head;
+        public readonly bool Equals(BasePose other) => Clip == other.Clip && Mask == other.Mask && MinSpeed == other.MinSpeed && (Tags ?? "") == (other.Tags ?? "");
     }
 
     /// <summary>Weights of the locomotion while an action clip plays and the character moves, from 0 to 1.</summary>
@@ -92,37 +74,20 @@ namespace Posefinder.Unity
         public static LocomotionBlend Default => new() { TorsoRotation = 0.4f, TorsoLean = 0.4f, PelvisHeight = 0.5f, ArmSwing = 0f, Stabilization = 1f, Release = 0f, ReleaseTime = 0.35f };
     }
 
-    /// <summary>Current weights of the layered clips per part of the body, from 0 to 1.</summary>
-    public readonly struct LayerWeights
-    {
-        public readonly float LeftArm, RightArm, LeftHand, RightHand, Torso, Head, LowerBody;
-
-        public LayerWeights(float leftArm, float rightArm, float leftHand, float rightHand, float chest, float head, float legs)
-            => (LeftArm, RightArm, LeftHand, RightHand, Torso, Head, LowerBody) = (leftArm, rightArm, leftHand, rightHand, chest, head, legs);
-
-        /// <summary>Interpolates the weights, with a separate factor for the lower body.</summary>
-        internal static LayerWeights Between(in LayerWeights a, in LayerWeights b, float above, float legs) => new(Mathf.Lerp(a.LeftArm, b.LeftArm, above),
-            Mathf.Lerp(a.RightArm, b.RightArm, above), Mathf.Lerp(a.LeftHand, b.LeftHand, above), Mathf.Lerp(a.RightHand, b.RightHand, above),
-            Mathf.Lerp(a.Torso, b.Torso, above), Mathf.Lerp(a.Head, b.Head, above), Mathf.Lerp(a.LowerBody, b.LowerBody, legs));
-    }
-
     /// <summary>
     /// Plays clips of the game on top of the pose search: a permanent base pose, such as holding a weapon, and individual poses and actions. One clip controls the
-    /// upper body at a time. The lower body is controlled by the pose search or by the clip. Transitions are inertially blended. The weights per part of the body
-    /// are defined by a <see cref="LayerPose"/>. For aimed poses the torso is aligned with the aim direction, the pelvis follows within the limits of <see
+    /// character at a time, with the weights of a <see cref="PoseMask"/>. Transitions are inertially blended. For aimed poses the torso is aligned with the aim direction, the pelvis follows within the limits of <see
     /// cref="HipTwist"/>, and the spine compensates for the remainder.
     /// </summary>
     [AddComponentMenu("Posefinder/Motion Pose Layer")]
     public sealed unsafe class MotionPoseLayer : MotionModule
     {
-        [Tooltip("Base pose while the character stands.")]
-        [SerializeField] LayerPose _standing = new LayerPose(null).Fitted(1f, 0f);
-        [Tooltip("Base pose while the character moves. If empty, the standing pose is used.")]
-        [SerializeField] LayerPose _moving = new LayerPose(null).Fitted(0f, 0f);
-        [Tooltip("Base pose while the character crouches. If empty, the standing pose is used.")]
-        [SerializeField] LayerPose _crouched = new LayerPose(null).Fitted(0f, 0f);
-        [Tooltip("Arms, fingers and additional transforms, such as weapon bones, that are controlled by the layered clips. If empty, both arms with all fingers are used. Torso and head are controlled by the pose weights.")]
-        [SerializeField] AvatarMask? _mask;
+        [Tooltip("Base poses. The last entry whose conditions are met is used.")]
+        [SerializeField] List<BasePose> _basePoses = new();
+        [Tooltip("Mask of base poses without a mask of their own.")]
+        [SerializeField] PoseMask? _baseMask;
+        [Tooltip("Mask of played clips without a mask of their own.")]
+        [SerializeField] PoseMask? _playMask;
         [Tooltip("Weight of the periodic torso motion of the locomotion (steps and breathing) under the base pose.")]
         [Range(0f, 1f), SerializeField] float _locomotionWeight = 0.65f;
         [Tooltip("Weight of the periodic torso motion of the locomotion under a pose that is aligned with the aim direction. The alignment is not affected.")]
@@ -134,6 +99,8 @@ namespace Posefinder.Unity
         [Tooltip("Limits of the rotation between pelvis and torso.")]
         [SerializeField] TwistSettings _hipTwist = TwistSettings.Default;
 
+        /// <summary>Names of the masks in the package that are assigned if the fields are empty.</summary>
+        const string BaseMask = "Arms", PlayMask = "Upper Body";
         /// <summary>Speeds in metres per second above which the character counts as moving and below which it counts as standing.</summary>
         const float Moves = 0.6f, Stops = 0.3f;
         /// <summary>Speed in metres per second from which the release has its full rate.</summary>
@@ -143,12 +110,13 @@ namespace Posefinder.Unity
         Animator _animator = null!;
         ClipFacing _stands = null!;
         AnimationMixerPlayable _clips;
-        AnimationScriptPlayable _layers;
+        AnimationScriptPlayable _layers, _remember;
         readonly Dictionary<AnimationClip, int> _slots = new();
         NativeArray<BodyJoint> _joints;
         NativeArray<BodyMemory> _memory;
         NativeArray<BodyBlend> _blend;
         NativeArray<BodyInput> _now;
+        NativeArray<Vector2> _weights;
         int _slot, _under;
         Twist _waist;
         Vector3 _stood;
@@ -158,8 +126,6 @@ namespace Posefinder.Unity
         float _time, _legsUntil, _keepFrom, _keepUntil, _released, _seconds, _speed;
         bool _isStart, _walks, _legsGiven, _legsShown, _isNew, _let, _fresh;
 
-        /// <summary>Selects the crouched base pose.</summary>
-        public bool Crouching { get; set; }
         /// <summary>Disables the layer temporarily, for example while the hands are used for climbing.</summary>
         public bool Suspended { get; set; }
         /// <summary>Has to be set while the character is airborne. The pelvis is then not rotated toward the aim direction.</summary>
@@ -185,26 +151,52 @@ namespace Posefinder.Unity
         public TwistSettings HipTwist { get => _hipTwist; set => _hipTwist = value; }
         /// <summary>Distribution of additional torso rotation over the spine bones, from the lowest to the highest.</summary>
         public Vector3 SpineWeights { get => _spineWeights; set => _spineWeights = value; }
-        /// <summary>Current weights including transitions.</summary>
-        public LayerWeights Weights => _shares;
+        /// <summary>The base poses. The last entry whose conditions are met is used.</summary>
+        public IReadOnlyList<BasePose> BasePoses => _basePoses;
+        /// <summary>Mask of base poses without a mask of their own.</summary>
+        public PoseMask DefaultBaseMask { get => Ready(ref _baseMask, BaseMask); set => _baseMask = value; }
+        /// <summary>Mask of played clips without a mask of their own.</summary>
+        public PoseMask DefaultPlayMask { get => Ready(ref _playMask, PlayMask); set => _playMask = value; }
 
-        /// <summary>Sets the base pose, for example after a weapon change.</summary>
-        public void SetBasePose(LayerPose standing, LayerPose moving, LayerPose crouched, AvatarMask? mask = null, float blendTime = 0.2f)
+        static PoseMask Ready(ref PoseMask? mask, string name)
         {
-            bool sameMask = mask == null || mask == _mask;
-            (_standing, _moving, _crouched) = (standing.Fitted(1f, 0f), moving.Fitted(0f, 0f), crouched.Fitted(0f, 0f));
-            if (!sameMask)
-            {
-                _mask = mask;
-                Reattach();
-            }
+            if (mask == null) mask = Resources.Load<PoseMask>("Posefinder/" + name);
+            return mask != null ? mask : throw new InvalidOperationException($"The mask \"{name}\" of the package was not found. Assign a default mask to the Motion Pose Layer.");
+        }
+
+        /// <summary>Sets one base pose for all states, for example after a change of the weapon or of the state of the character. It can be called at any time. A clip
+        /// of null removes the base pose.</summary>
+        public void SetBasePose(LayerPose pose, float blendTime = 0.2f)
+        {
+            var only = new BasePose(pose.Clip, pose.Mask);
+            if (_basePoses.Count == 1 && _basePoses[0].Equals(only)) return;
+            _basePoses.Clear();
+            _basePoses.Add(only);
+            Changed(blendTime);
+        }
+
+        /// <summary>Sets any number of base poses. The last entry whose conditions are met is used.</summary>
+        public void SetBasePoses(IReadOnlyList<BasePose> poses, float blendTime = 0.2f)
+        {
+            if (poses.Count > 64) throw new ArgumentException("A character can have up to 64 base poses.", nameof(poses));
+            bool same = poses.Count == _basePoses.Count;
+            for (int i = 0; same && i < poses.Count; i++) same = _basePoses[i].Equals(poses[i]);
+            if (same) return;
+            _basePoses.Clear();
+            for (int i = 0; i < poses.Count; i++) _basePoses.Add(poses[i]);
+            Changed(blendTime);
+        }
+
+        void Changed(float blendTime)
+        {
+            _stale = true;
             _seconds = blendTime;
         }
 
         /// <summary>Plays a clip on top of the base pose. A non-looping clip holds its last frame until <see cref="Stop"/> is called.</summary>
-        /// <param name="pose">Clip and weights. A clip without weights controls the complete upper body.</param>
-        /// <param name="fullBodyUntil">Time of the clip in seconds up to which it also controls the lower body. Afterwards the pose search takes over as soon as the
-        /// character moves, starting from the rendered pose. 0 never controls the lower body, infinity always.</param>
+        /// <param name="pose">Clip and mask. Without a mask, <see cref="DefaultPlayMask"/> is used.</param>
+        /// <param name="fullBodyUntil">Time of the clip in seconds up to which it controls the pelvis and the legs regardless of the mask. Afterwards the pose search takes over as soon as the
+        /// character moves, starting from the rendered pose. 0 leaves the legs to the mask, infinity controls them until the end.</param>
         /// <param name="aimAxis">Bone direction that is aligned with <see cref="AimDirection"/>. By default the forward direction of the clip.</param>
         /// <param name="blendTime">Duration of the transition in seconds.</param>
         /// <param name="blend">Weights of the locomotion for this clip. <see cref="ActionBlend"/> by default.</param>
@@ -216,7 +208,7 @@ namespace Posefinder.Unity
             AnimationClip? clip = pose.Clip;
             if (clip == null) throw new ArgumentException("The pose has no clip.", nameof(pose));
             _raised = clip;
-            _raisedPose = pose.Fitted(1f, 1f);
+            _raisedPose = new LayerPose(clip, pose.Mask != null ? pose.Mask : DefaultPlayMask);
             _time = 0f;
             _isNew = true;
             _legsUntil = fullBodyUntil;
@@ -281,8 +273,19 @@ namespace Posefinder.Unity
             base.OnEnable();
             _character.PoseLayer = this;
             // The first sampled clip takes about ten times as long as the following ones.
-            if (_standing.Clip != null) ClipFacing.Of(_animator, _standing.Clip);
+            if (_basePoses.Count > 0 && _basePoses[0].Clip is { } first && first != null) ClipFacing.Of(_animator, first);
         }
+
+#if UNITY_EDITOR
+        /// <summary>Two entries for one clip: the torso follows it while the character stands, and the locomotion while it moves.</summary>
+        void Reset()
+        {
+            (_baseMask, _playMask) = (Resources.Load<PoseMask>("Posefinder/" + BaseMask), Resources.Load<PoseMask>("Posefinder/" + PlayMask));
+            _basePoses = new List<BasePose> { new(null, Resources.Load<PoseMask>("Posefinder/Arms and Torso")), new(null, _baseMask, Moves) };
+        }
+
+        void OnValidate() => _stale = true;
+#endif
 
         protected override void OnDisable()
         {
@@ -292,8 +295,9 @@ namespace Posefinder.Unity
 
         protected internal override ModulePlayables OnAttach(PlayableGraph graph)
         {
-            _joints = BodyJoint.Of(_animator, _mask);
+            Collect();
             _memory = new NativeArray<BodyMemory>(_joints.Length, Allocator.Persistent);
+            _weights = new NativeArray<Vector2>(_joints.Length, Allocator.Persistent);
             _blend = new NativeArray<BodyBlend>(1, Allocator.Persistent);
             _now = new NativeArray<BodyInput>(1, Allocator.Persistent);
             _slot = _under = -1;
@@ -301,7 +305,7 @@ namespace Posefinder.Unity
             _clips = AnimationMixerPlayable.Create(graph, 0);
             _layers = AnimationScriptPlayable.Create(graph, new BodyJob
             {
-                Joints = _joints, Memory = _memory, Blend = _blend, Input = _now, State = _character.State, Spine = SpineHandles.Of(_animator),
+                Joints = _joints, Memory = _memory, Weights = _weights, LeftHand = _jointOf[(int)HumanBodyBones.LeftHand], RightHand = _jointOf[(int)HumanBodyBones.RightHand], Blend = _blend, Input = _now, State = _character.State, Spine = SpineHandles.Of(_animator),
                 Pelvis = _animator.BindStreamTransform(_animator.GetBoneTransform(HumanBodyBones.Hips)),
                 Straight = Quaternion.Inverse(RestPose.Of(_animator, BodyJoint.Chest(_animator))), Left = BodyArm.Of(_animator, true), Right = BodyArm.Of(_animator, false),
             }, 2);
@@ -309,11 +313,8 @@ namespace Posefinder.Unity
             _layers.SetInputWeight(0, 0f);
             _isStart = _fresh = true;
             _shown = null;
-            return new ModulePlayables
-            {
-                BeforeFootLocking = _layers,
-                AfterFootLocking = AnimationScriptPlayable.Create(graph, new RememberJob { Joints = _joints, Memory = _memory, Blend = _blend }, 1),
-            };
+            _remember = AnimationScriptPlayable.Create(graph, new RememberJob { Joints = _joints, Memory = _memory, Blend = _blend }, 1);
+            return new ModulePlayables { BeforeFootLocking = _layers, AfterFootLocking = _remember };
         }
 
         protected internal override void OnDetach()
@@ -322,12 +323,13 @@ namespace Posefinder.Unity
             _plays.Clear();
             _joints.Dispose();
             _memory.Dispose();
+            _weights.Dispose();
             _blend.Dispose();
             _now.Dispose();
             _character.GameLegs = false;
             _character.HipYaw = _character.HipYawTarget = _character.RootLock = 0f;
-            _character.Bob = _character.FeetShare = 1f;
-            _shares = _sharesBefore = default;
+            _character.Bob = 1f;
+            _character.FeetShare = Vector2.one;
             _waist.Reset();
         }
 
@@ -363,29 +365,20 @@ namespace Posefinder.Unity
                 if (Acts && _legsGiven && _time >= Mathf.Max(_legsUntil, _keepUntil)) _released = Mathf.Min(1f, _released + dt / Mathf.Max(_blending.ReleaseTime, 0.01f) * Mathf.Clamp01(_speed / Runs));
             }
 
-            LayerPose pose = Crouching ? _crouched : _walks || _raised != null ? _moving : _standing;
-            if (pose.Clip == null)
-            {
-                // The standing clip with the torso and head weights of the requested pose.
-                (float chest, float head) = (pose.Torso, pose.Head);
-                pose = _standing;
-                (pose.Torso, pose.Head) = (chest, head);
-            }
+            if (_raised == null || _released <= 0f) Choose();
             if (!_character.IsPlaying) UsedHands = Hands.None;
-            if (UsedHands != Hands.None)
-            {
-                (pose.Torso, pose.Head) = (0f, 0f);
-                if ((UsedHands & Hands.Left) != 0) (pose.LeftArm, pose.LeftHand) = (0f, 0f);
-                if ((UsedHands & Hands.Right) != 0) (pose.RightArm, pose.RightHand) = (0f, 0f);
-            }
-            _after = pose;
-            if (_raised != null) pose = _raisedPose;
+            LayerPose pose = _raised != null ? _raisedPose : _base;
             AnimationClip? now = Suspended || UsedHands == Hands.Both ? null : pose.Clip;
+            // The base pose leaves the hands to a traversal move, a played clip does not.
+            Hands used = _raised != null ? Hands.None : UsedHands;
             bool legs = now != null && _raised != null && !_legsGiven;
-            bool walkedHold = now != null && _raised == null && (_walks || Crouching);
-            // The control of the torso changes with the clip and between standing and moving.
-            bool upper = now != _shown || now != null && !pose.Equals(_pose) || walkedHold != _runs || _isNew;
-            bool lower = legs != _legsShown || _isNew && legs;
+            bool changes = now != null && Resolve(pose.Mask!, used);
+            bool other = changes && (pose.Mask != _mask || used != _used);
+            // With a part of the torso controlled by the locomotion, the arms compensate for its lean.
+            bool walkedHold = now != null && _raised == null && (_walks || used != Hands.None || pose.Mask![HumanBodyBones.Spine] < 1f);
+            bool upper = now != _shown || other || walkedHold != _runs || _isNew;
+            bool lower = legs != _legsShown || _isNew && legs || upper && ((_partsNow | (changes ? _partsNext : Parts.None)) & Parts.Legs) != 0;
+            if (upper || lower) Remember(upper, lower);
             _runs = walkedHold;
             BodyBlend blend = _blend[0];
             if (_fresh)
@@ -407,17 +400,14 @@ namespace Posefinder.Unity
             _isNew = false;
             _let = now == null;
             _shown = now;
-            _pose = pose;
-            float released = ReleaseWeight;
-            if (_raised != null && Acts && !_legsShown) (pose.LeftArm, pose.RightArm) = (Swung(pose.LeftArm), Swung(pose.RightArm));
-            _drawn = LayerPose.Between(pose, _after.Clip != null ? _after : default, released);
-            LayerWeights target = now != null ? _drawn.Weights : default;
-            target = LayerWeights.Between(target, new LayerWeights(0f, 0f, 0f, 0f, 0f, 0f, legs ? 1f : 0f), 0f, 1f);
-            _sharesBefore = LayerWeights.Between(_sharesBefore, _shares, upper ? 1f : 0f, lower ? 1f : 0f);
-            _shares = LayerWeights.Between(_sharesBefore, target, blend.ShareOf(1), blend.ShareOf(0));
+            if (changes) Store(pose.Mask!, used);
+            if (_raised != null) StoreAfter(UsedHands);
+            float released = _releaseShown = ReleaseWeight;
+            // The arm swing of the locomotion replaces a part of the clip's arm motion.
+            _armShare = _raised != null && Acts && !_legsShown ? 1f - _blending.ArmSwing * Mathf.Clamp01(_speed / Runs) : 1f;
 
             _character.GameLegs = legs;
-            _character.FeetShare = legs ? 0f : blend.ShareOf(0);
+            _character.FeetShare = legs ? Vector2.zero : blend.ShareOf(0) * (((_partsNow | _partsAfter) & Parts.Legs) != 0 ? new Vector2(1f - Target(_jointOf[(int)HumanBodyBones.LeftFoot]), 1f - Target(_jointOf[(int)HumanBodyBones.RightFoot])) : Vector2.one);
             bool raised = now != null && _raised != null;
             // The pelvis continues from its rendered yaw.
             if (lower || !raised) _from = legs || lower ? _character.DrawnHips : _character.RenderedRoot.Yaw;
@@ -427,14 +417,257 @@ namespace Posefinder.Unity
             Turn(raised && !legs, dt);
         }
 
-        /// <summary>Weight of the clip on an arm after the arm swing of the locomotion has been applied.</summary>
-        float Swung(float arm) => arm * (1f - _blending.ArmSwing * Mathf.Clamp01(_speed / Runs));
+        // --- Base pose ---
+
+        PoseCondition[] _conditions = Array.Empty<PoseCondition>();
+        MotionDatabase? _conditionsOf;
+        ulong _moving;
+        bool _hasTags, _stale = true;
+
+        /// <summary>Selects the base pose for the speed and the requested tags.</summary>
+        void Choose()
+        {
+            if (_stale || _conditionsOf != _character.Database) Conditions();
+            TagFilter requested = _hasTags && _character.Input is { } input ? input.Filter : default;
+            int at = PoseCondition.Select(_conditions, _speed, requested, ref _moving);
+            _base = default;
+            if (at < 0) return;
+            BasePose entry = _basePoses[at];
+            AnimationClip? clip = entry.Clip != null ? entry.Clip : _basePoses[0].Clip;
+            if (clip != null) _base = new LayerPose(clip, entry.Mask != null ? entry.Mask : DefaultBaseMask);
+        }
+
+        void Conditions()
+        {
+            if (_conditions.Length != _basePoses.Count) _conditions = new PoseCondition[_basePoses.Count];
+            _conditionsOf = _character.Database;
+            _stale = _hasTags = false;
+            for (int i = 0; i < _conditions.Length; i++)
+            {
+                var condition = new PoseCondition { MinSpeed = _basePoses[i].MinSpeed };
+                if (!string.IsNullOrWhiteSpace(_basePoses[i].Tags))
+                {
+                    _hasTags = true;
+                    foreach (string tag in _basePoses[i].Tags.Split(','))
+                        if (_conditionsOf != null && _conditionsOf.HasTag(tag.Trim())) condition.AnyTag |= _conditionsOf.Tags(tag.Trim());
+                    condition.Never = condition.AnyTag == 0;
+                }
+                _conditions[i] = condition;
+            }
+        }
+
+        // --- Weights per joint ---
+
+        /// <summary>The bone of each joint, or -1 for other transforms.</summary>
+        readonly List<int> _bones = new();
+        readonly Dictionary<Transform, int> _joint = new();
+        readonly int[] _jointOf = new int[(int)HumanBodyBones.LastBone];
+        /// <summary>Joints of transforms outside the Humanoid skeleton by the name in the mask. -1 for bones of the Humanoid skeleton.</summary>
+        readonly Dictionary<string, int> _others = new();
+        /// <summary>Weights of the requested mask, and the rendered weights at the start of the current transition.</summary>
+        float[] _next = Array.Empty<float>(), _before = Array.Empty<float>();
+        PoseMask? _mask, _afterMask;
+        int _version, _afterVersion;
+        Hands _used, _afterUsed;
+        /// <summary>Values of the last step.</summary>
+        float _armShare = 1f, _releaseShown;
+        /// <summary>Parts for which a mask has a weight, apart from the torso, the head and the arms.</summary>
+        [Flags]
+        enum Parts : byte { None = 0, Legs = 1, Neck = 2 }
+
+        /// <summary>Parts of the current mask, of the requested one, and of the one after the release.</summary>
+        Parts _partsNow, _partsNext, _partsAfter;
+
+        void Collect()
+        {
+            var joints = new List<BodyJoint>();
+            _bones.Clear();
+            _others.Clear();
+            _joint.Clear();
+            BodyJoint.Collect(_animator, joints, _bones);
+            Array.Fill(_jointOf, -1);
+            for (int i = 0; i < _bones.Count; i++) _joint[_animator.GetBoneTransform((HumanBodyBones)_bones[i])] = _jointOf[_bones[i]] = i;
+            _joints = new NativeArray<BodyJoint>(joints.ToArray(), Allocator.Persistent);
+            (_next, _before) = (new float[joints.Count], new float[joints.Count]);
+            _mask = _afterMask = null;
+            _partsNow = _partsNext = _partsAfter = Parts.None;
+        }
+
+        /// <summary>Number of controlled bones and transforms.</summary>
+        internal int JointCount => IsAttached ? _bones.Count : 0;
+
+        /// <summary>Reads the weights of a mask into <see cref="_next"/>. Returns false if they are already in use.</summary>
+        bool Resolve(PoseMask mask, Hands used)
+        {
+            if (mask == _mask && mask.Version == _version && used == _used) return false;
+            _partsNext = Read(mask, used);
+            return true;
+        }
+
+        Parts Read(PoseMask mask, Hands used)
+        {
+            Bind(mask);
+            Parts parts = Parts.None;
+            for (int i = 0; i < _bones.Count; i++)
+            {
+                float weight = _bones[i] < 0 ? 0f : mask[(HumanBodyBones)_bones[i]];
+                if (weight > 0f && used != Hands.None && Leaves((HumanBodyBones)_bones[i], used)) weight = 0f;
+                _next[i] = weight;
+                if (weight > 0f) parts |= _joints[i].Part switch { BodyPart.Legs => Parts.Legs, BodyPart.Neck => Parts.Neck, _ => Parts.None };
+            }
+            for (int i = 0; i < mask.Transforms.Count; i++)
+                if (_others.TryGetValue(mask.Transforms[i].Name, out int at) && at >= 0) _next[at] = mask.Transforms[i].Weight;
+            return parts;
+        }
+
+        /// <summary>Whether a traversal move that uses these hands controls a bone.</summary>
+        static bool Leaves(HumanBodyBones bone, Hands used) => PoseMask.PartOf(bone) switch
+        {
+            AvatarMaskBodyPart.Body or AvatarMaskBodyPart.Head or AvatarMaskBodyPart.Root or AvatarMaskBodyPart.LeftLeg or AvatarMaskBodyPart.RightLeg => true,
+            AvatarMaskBodyPart.LeftArm or AvatarMaskBodyPart.LeftFingers => (used & Hands.Left) != 0,
+            _ => (used & Hands.Right) != 0,
+        };
+
+        /// <summary>Records the rendered weights at the start of a transition.</summary>
+        void Remember(bool upper, bool lower)
+        {
+            for (int i = 0; i < _bones.Count; i++)
+                if (_joints[i].Part == BodyPart.Legs ? lower : upper) _before[i] = WeightAt(i);
+        }
+
+        void Store(PoseMask mask, Hands used)
+        {
+            for (int i = 0; i < _bones.Count; i++) _weights[i] = new Vector2(_next[i], _weights[i].y);
+            (_mask, _version, _used, _partsNow) = (mask, mask.Version, used, _partsNext);
+        }
+
+        /// <summary>Weights of the base pose, to which a played clip is released.</summary>
+        void StoreAfter(Hands used)
+        {
+            PoseMask? mask = _base.Clip != null ? _base.Mask : null;
+            if (mask == _afterMask && used == _afterUsed && (mask == null || mask.Version == _afterVersion)) return;
+            _partsAfter = Parts.None;
+            if (mask != null) _partsAfter = Read(mask, used);
+            else Array.Clear(_next, 0, _next.Length);
+            for (int i = 0; i < _bones.Count; i++) _weights[i] = new Vector2(_weights[i].x, _next[i]);
+            (_afterMask, _afterVersion, _afterUsed) = (mask, mask != null ? mask.Version : 0, used);
+        }
+
+        /// <summary>Binds transforms that a mask refers to for the first time. This allocates memory once per transform.</summary>
+        void Bind(PoseMask mask)
+        {
+            List<BodyJoint>? added = null;
+            List<Transform>? from = null;
+            int Add(Transform at, int bone)
+            {
+                if (_joint.TryGetValue(at, out int known)) return known;
+                added ??= new List<BodyJoint>(_joints);
+                (from ??= new List<Transform>()).Add(at);
+                added.Add(new BodyJoint { Bone = _animator.BindStreamTransform(at), Part = BodyPart.Free, Moves = bone < 0, Scales = bone < 0 });
+                _bones.Add(bone);
+                return _joint[at] = _bones.Count - 1;
+            }
+            foreach (HumanBodyBones bone in Face)
+                if (mask[bone] > 0f && _jointOf[(int)bone] < 0 && _animator.GetBoneTransform(bone) is { } at && at != null) _jointOf[(int)bone] = Add(at, (int)bone);
+            for (int i = 0; i < mask.Transforms.Count; i++)
+            {
+                string name = mask.Transforms[i].Name;
+                if (string.IsNullOrEmpty(name) || _others.ContainsKey(name)) continue;
+                // A transform that does not exist yet can be added later, for example with a weapon.
+                if (Find(name) is not { } other) continue;
+                // Bones of the Humanoid skeleton have a weight of their own.
+                _others[name] = IsHuman(other) ? -1 : Add(other, -1);
+            }
+            if (added == null) return;
+
+            int known = _joints.Length;
+            var joints = new NativeArray<BodyJoint>(added.ToArray(), Allocator.Persistent);
+            var memory = new NativeArray<BodyMemory>(added.Count, Allocator.Persistent);
+            var weights = new NativeArray<Vector2>(added.Count, Allocator.Persistent);
+            NativeArray<BodyMemory>.Copy(_memory, memory, known);
+            NativeArray<Vector2>.Copy(_weights, weights, known);
+            Array.Resize(ref _next, added.Count);
+            Array.Resize(ref _before, added.Count);
+            for (int i = known; i < added.Count; i++)
+            {
+                Transform at = from![i - known];
+                memory[i] = new BodyMemory { Shown = at.localRotation, Carried = at.localRotation, At = at.localPosition, CarriedAt = at.localPosition };
+            }
+            BodyJob layers = _layers.GetJobData<BodyJob>();
+            (layers.Joints, layers.Memory, layers.Weights) = (joints, memory, weights);
+            _layers.SetJobData(layers);
+            RememberJob remember = _remember.GetJobData<RememberJob>();
+            (remember.Joints, remember.Memory) = (joints, memory);
+            _remember.SetJobData(remember);
+            _joints.Dispose();
+            _memory.Dispose();
+            _weights.Dispose();
+            (_joints, _memory, _weights) = (joints, memory, weights);
+        }
+
+        static readonly HumanBodyBones[] Face = { HumanBodyBones.LeftEye, HumanBodyBones.RightEye, HumanBodyBones.Jaw };
+
+        /// <summary>A transform below the character by its path or name.</summary>
+        Transform? Find(string name)
+        {
+            if (_animator.transform.Find(name) is { } found && found != null) return found;
+            foreach (Transform each in _animator.GetComponentsInChildren<Transform>(true)) if (each.name == name && each != _animator.transform) return each;
+            return null;
+        }
+
+        bool IsHuman(Transform at)
+        {
+            for (var bone = HumanBodyBones.Hips; bone < HumanBodyBones.LastBone; bone++) if (_animator.GetBoneTransform(bone) == at) return true;
+            return false;
+        }
+
+        /// <summary>Weight of the clip on a joint at the end of the transition.</summary>
+        float Target(int joint)
+        {
+            if (_let || joint < 0) return 0f;
+            BodyJoint of = _joints[joint];
+            if (_legsShown && of.Part == BodyPart.Legs) return 1f;
+            Vector2 weight = _weights[joint];
+            return Mathf.Lerp(of.Late ? weight.x * _armShare : weight.x, weight.y, _releaseShown);
+        }
+
+        internal float WeightAt(int joint)
+            => joint < 0 || !IsAttached ? 0f : Mathf.Lerp(_before[joint], Target(joint), _blend[0].ShareOf(_joints[joint].Part == BodyPart.Legs ? 0 : 1));
+
+        /// <summary>Current weight of the layered clip on a bone, including transitions.</summary>
+        public float WeightOf(HumanBodyBones bone) => WeightAt(IsAttached ? _jointOf[(int)bone] : -1);
+
+        /// <summary>Average of the weights over a range of bones, without bones the character does not have.</summary>
+        internal float AverageWeight(HumanBodyBones first, HumanBodyBones last)
+        {
+            float sum = 0f;
+            int count = 0;
+            for (HumanBodyBones bone = first; bone <= last && IsAttached; bone++)
+            {
+                if (_jointOf[(int)bone] < 0) continue;
+                sum += WeightAt(_jointOf[(int)bone]);
+                count++;
+            }
+            return count > 0 ? sum / count : 0f;
+        }
+
+        /// <summary>Weight for the display. The neck without a weight of its own follows the torso.</summary>
+        internal float DrawnWeight(int joint)
+        {
+            float weight = WeightAt(joint);
+            return _joints[joint].Part == BodyPart.Neck ? Mathf.Max(weight, WeightOf(HumanBodyBones.Spine)) : weight;
+        }
+
+        /// <summary>Joint that controls a transform: its own, or the one of the next parent. -1 if there is none.</summary>
+        internal int JointOf(Transform? at)
+        {
+            for (; at != null && at != transform; at = at.parent) if (_joint.TryGetValue(at, out int joint)) return joint;
+            return -1;
+        }
 
         LocomotionBlend _blending;
-        LayerPose _pose, _raisedPose;
-        /// <summary>The base pose the played clip is released to, and the interpolated weights.</summary>
-        LayerPose _after, _drawn;
-        LayerWeights _shares, _sharesBefore;
+        /// <summary>The played pose, and the base pose it is released to.</summary>
+        LayerPose _raisedPose, _base;
         bool _runs;
         float _from;
 
@@ -452,7 +685,7 @@ namespace Posefinder.Unity
             float facing = transform.eulerAngles.y * Mathf.Deg2Rad;
             Vector3 aim = AimDirection is { } to && to.sqrMagnitude > 1e-6f ? to : transform.forward;
             float time = _raised!.isLooping ? Mathf.Repeat(_time, _raised.length) : _time;
-            _waist.Step(Mathf.Atan2(aim.x, aim.z), _stands.Hips(time) * _raisedPose.Torso, _stands.Chest(time) * _raisedPose.Torso, _character.PelvisTurn, _speed, !Airborne, _from, dt, _hipTwist);
+            _waist.Step(Mathf.Atan2(aim.x, aim.z), _stands.Hips(time) * _raisedPose.Mask![HumanBodyBones.Spine], _stands.Chest(time) * _raisedPose.Mask![HumanBodyBones.Spine], _character.PelvisTurn, _speed, !Airborne, _from, dt, _hipTwist);
             float turns = Mathf.Deg2Rad * (1f - ReleaseWeight);
             _character.HipYaw = Mathf.DeltaAngle(0f, (_waist.Hips - facing) * Mathf.Rad2Deg) * turns;
             _character.HipYawTarget = Mathf.DeltaAngle(0f, (_waist.Goal - facing) * Mathf.Rad2Deg) * turns;
@@ -470,10 +703,10 @@ namespace Posefinder.Unity
             job.Acts = _raised != null && Acts;
             job.Keep = Keeps * _blending.Stabilization;
             (job.AddedRotation, job.AddedLean, job.PelvisHeight) = (_blending.TorsoRotation, _blending.TorsoLean, _blending.PelvisHeight * (1f - released));
-            (job.AfterChest, job.AfterHead) = _after.Clip != null ? (_after.Torso, _after.Head) : (0f, 0f);
-            job.Arms = new Vector2(_drawn.LeftArm, _drawn.RightArm);
-            job.Hands = new Vector2(_drawn.LeftHand, _drawn.RightHand);
-            (job.Chest, job.Head) = (_pose.Torso, _pose.Head);
+            (job.Chest, job.Head) = (Share(HumanBodyBones.Spine).x, Share(HumanBodyBones.Head).x);
+            (job.AfterChest, job.AfterHead) = (Share(HumanBodyBones.Spine).y, Share(HumanBodyBones.Head).y);
+            job.Lower = (_partsNow | (released > 0f ? _partsAfter : Parts.None)) != Parts.None;
+            job.ArmShare = _armShare;
             job.Facing = transform.rotation;
             job.Rendered = Quaternion.Euler(0f, _character.RenderedRoot.Yaw * Mathf.Rad2Deg, 0f);
             job.Shares = Vector3.Max(_spineWeights, Vector3.one * 0.01f);
@@ -497,12 +730,12 @@ namespace Posefinder.Unity
             AnimationClipPlayable clip = _plays[slot];
             _holdTime += _blend[0].DeltaTime;
             // The base pose is blended with the clip in the mixer during the release.
-            int under = released > 0f && _after.Clip != null && _after.Clip != _shown ? Slot(_after.Clip) : -1;
+            int under = released > 0f && _base.Clip != null && _base.Clip != _shown ? Slot(_base.Clip) : -1;
             if (_under >= 0 && _under != under && _under != slot) _clips.SetInputWeight(_under, 0f);
             if (under >= 0)
             {
                 _clips.SetInputWeight(under, released);
-                _plays[under].SetTime(Mathf.Repeat(_holdTime, Mathf.Max(_after.Clip!.length, 1e-3f)));
+                _plays[under].SetTime(Mathf.Repeat(_holdTime, Mathf.Max(_base.Clip!.length, 1e-3f)));
             }
             if (under >= 0 || _under >= 0) _clips.SetInputWeight(slot, under >= 0 ? 1f - released : 1f);
             _under = under;
@@ -510,6 +743,9 @@ namespace Posefinder.Unity
             float length = _shown.length;
             clip.SetTime(_shown.isLooping || _raised == null ? Mathf.Repeat(time, Mathf.Max(length, 1e-3f)) : Mathf.Min(time, length));
         }
+
+        /// <summary>Weights of the current clip and of the base pose on a bone.</summary>
+        Vector2 Share(HumanBodyBones bone) => _jointOf[(int)bone] is var joint && joint >= 0 ? _weights[joint] : default;
 
         float _holdTime;
         bool _laid;

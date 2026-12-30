@@ -161,44 +161,52 @@ namespace Posefinder.Unity
         {
             bool body = Has(MotionDebugLayers.LayerWeights);
             if (body != _dressed.Count > 0) { if (body) DressUp(); else Undress(); }
-            foreach (Dressed each in _dressed) each.Show(Shares);
+            if (_dressed.Count > 0) Paint();
             Draw();
         }
 
-        LayerWeights Shares => _character.PoseLayer != null ? _character.PoseLayer.Weights : default;
+        /// <summary>Length of the array in the shader. The last value is always 0 and belongs to bones that no clip can control.</summary>
+        const int Joints = 256;
+        readonly float[] _weights = new float[Joints];
+        MotionPoseLayer? _dressedFor;
+        int _dressedJoints;
+
+        void Paint()
+        {
+            MotionPoseLayer? layer = _character.PoseLayer;
+            int joints = layer != null ? layer.JointCount : 0;
+            if (layer != _dressedFor || joints != _dressedJoints)
+            {
+                // Vertices refer to the joints of the pose layer.
+                Undress();
+                DressUp();
+            }
+            for (int i = 0; i < joints && i < Joints - 1; i++) _weights[i] = layer!.DrawnWeight(i);
+            foreach (Dressed each in _dressed) each.Show(_weights);
+        }
 
         /// <summary>Copy of a mesh with vertex colors that show the weights of the layered clips.</summary>
         sealed class Dressed
         {
             readonly SkinnedMeshRenderer _from, _shown;
             readonly Material[] _looks;
-            static readonly int SharesId = Shader.PropertyToID("_Shares"), MoreId = Shader.PropertyToID("_More");
+            static readonly int WeightsId = Shader.PropertyToID("_Weights");
 
-            public Dressed(SkinnedMeshRenderer from, Func<Transform, int> partOf, Shader shader)
+            public Dressed(SkinnedMeshRenderer from, Func<Transform, int> jointOf, Shader shader)
             {
                 _from = from;
                 Mesh mesh = Object.Instantiate(from.sharedMesh);
                 Transform[] bones = from.bones;
-                var parts = new int[bones.Length];
-                for (int i = 0; i < bones.Length; i++) parts[i] = partOf(bones[i]);
-                List<Vector4> shares = new(mesh.vertexCount), more = new(mesh.vertexCount);
+                var joints = new int[bones.Length];
+                for (int i = 0; i < bones.Length; i++) joints[i] = jointOf(bones[i]);
+                List<Vector4> at = new(mesh.vertexCount), much = new(mesh.vertexCount);
                 foreach (BoneWeight weight in mesh.boneWeights)
                 {
-                    Vector4 of = default, other = default;
-                    void Add(int bone, float much)
-                    {
-                        if (parts[bone] < 4) of[parts[bone]] += much;
-                        else other[parts[bone] - 4] += much;
-                    }
-                    Add(weight.boneIndex0, weight.weight0);
-                    Add(weight.boneIndex1, weight.weight1);
-                    Add(weight.boneIndex2, weight.weight2);
-                    Add(weight.boneIndex3, weight.weight3);
-                    shares.Add(of);
-                    more.Add(other);
+                    at.Add(new Vector4(joints[weight.boneIndex0], joints[weight.boneIndex1], joints[weight.boneIndex2], joints[weight.boneIndex3]));
+                    much.Add(new Vector4(weight.weight0, weight.weight1, weight.weight2, weight.weight3));
                 }
-                mesh.SetUVs(3, shares);
-                mesh.SetUVs(4, more);
+                mesh.SetUVs(3, at);
+                mesh.SetUVs(4, much);
 
                 var skin = new GameObject(from.name + " (debug)") { hideFlags = HideFlags.DontSave, layer = from.gameObject.layer };
                 skin.transform.SetParent(from.transform, false);
@@ -222,16 +230,12 @@ namespace Posefinder.Unity
                 from.forceRenderingOff = true;
             }
 
-            public void Show(in LayerWeights shares)
+            public void Show(float[] weights)
             {
                 if (_from == null || _shown == null) return;
                 _shown.enabled = _from.enabled;
                 for (int i = 0; i < _shown.sharedMesh.blendShapeCount; i++) _shown.SetBlendShapeWeight(i, _from.GetBlendShapeWeight(i));
-                foreach (Material look in _looks)
-                {
-                    look.SetVector(SharesId, new Vector4(shares.LeftArm, shares.RightArm, shares.Torso, shares.LowerBody));
-                    look.SetVector(MoreId, new Vector4(shares.LeftHand, shares.RightHand, shares.Head));
-                }
+                foreach (Material look in _looks) look.SetFloatArray(WeightsId, weights);
             }
 
             public void Remove()
@@ -252,29 +256,18 @@ namespace Posefinder.Unity
             Shader? shader = _bodyShader != null ? _bodyShader : Shader.Find("Hidden/Posefinder/Debug Body");
             var animator = GetComponent<Animator>();
             if (shader == null || !animator.isHuman) return;
-            var parts = new Dictionary<Transform, int>();
-            void Of(HumanBodyBones bone, int part)
+            MotionPoseLayer? layer = _dressedFor = _character.PoseLayer;
+            _dressedJoints = layer != null ? layer.JointCount : 0;
+            int JointOf(Transform bone)
             {
-                if (animator.GetBoneTransform(bone) is { } at && at != null) parts[at] = part;
-            }
-            Of(HumanBodyBones.LeftUpperArm, 0);
-            Of(HumanBodyBones.LeftShoulder, 0);
-            Of(HumanBodyBones.RightUpperArm, 1);
-            Of(HumanBodyBones.RightShoulder, 1);
-            Of(HumanBodyBones.Spine, 2);
-            for (var finger = HumanBodyBones.LeftThumbProximal; finger <= HumanBodyBones.RightLittleDistal; finger++) Of(finger, finger < HumanBodyBones.RightThumbProximal ? 4 : 5);
-            Of(HumanBodyBones.Head, 6);
-            int PartOf(Transform bone)
-            {
-                for (Transform at = bone; at != null; at = at.parent)
-                    if (parts.TryGetValue(at, out int part)) return part;
-                return 3;
+                int joint = layer != null ? layer.JointOf(bone) : -1;
+                return joint >= 0 && joint < Joints - 1 ? joint : Joints - 1;
             }
             foreach (SkinnedMeshRenderer skin in GetComponentsInChildren<SkinnedMeshRenderer>())
             {
                 if (skin.sharedMesh == null || skin.forceRenderingOff) continue;
-                if (skin.sharedMesh.isReadable) _dressed.Add(new Dressed(skin, PartOf, shader));
-                else if (!_told) Debug.LogWarning($"{skin.sharedMesh.name} cannot be painted by who moves it. Turn on Read/Write in its import settings.", skin);
+                if (skin.sharedMesh.isReadable) _dressed.Add(new Dressed(skin, JointOf, shader));
+                else if (!_told) Debug.LogWarning($"{skin.sharedMesh.name} cannot be colored by layer weight. Enable Read/Write in its import settings.", skin);
             }
             _told = true;
             _character.AlwaysSeen = _dressed.Count > 0;
@@ -489,9 +482,12 @@ namespace Posefinder.Unity
             Text("Stride scale", plain, $"{_character.Stride.Length:F2}");
             row.y += Line * 0.5f;
             Text("Layer weights", title);
-            LayerWeights shares = Shares;
-            foreach ((string name, float share) in new[] { ("Left arm", shares.LeftArm), ("Right arm", shares.RightArm), ("Left hand", shares.LeftHand), ("Right hand", shares.RightHand), ("Torso", shares.Torso), ("Head", shares.Head), ("Lower body", shares.LowerBody) })
+            MotionPoseLayer? layer = _character.PoseLayer;
+            foreach ((string name, HumanBodyBones first, HumanBodyBones last) in WeightRows)
+            {
+                float share = layer != null ? layer.AverageWeight(first, last) : 0f;
                 Bar(name, share, share < 0.5f ? Color.Lerp(Search, Half, share * 2f) : Color.Lerp(Half, Clip, share * 2f - 1f), $"{share:F2}");
+            }
             row.y += Line * 0.5f;
             Text("Candidates", title, "Cost");
             float worst = 1e-3f;
@@ -511,6 +507,15 @@ namespace Posefinder.Unity
             Text("Modules", title);
             foreach ((string name, string value) in _draw!.Values) Text(name, plain, value);
         }
+
+        /// <summary>Rows of the panel, each with the average weight of a range of bones.</summary>
+        static readonly (string name, HumanBodyBones first, HumanBodyBones last)[] WeightRows =
+        {
+            ("Head", HumanBodyBones.Head, HumanBodyBones.Head), ("Torso", HumanBodyBones.Spine, HumanBodyBones.Spine),
+            ("Left arm", HumanBodyBones.LeftUpperArm, HumanBodyBones.LeftUpperArm), ("Right arm", HumanBodyBones.RightUpperArm, HumanBodyBones.RightUpperArm),
+            ("Left fingers", HumanBodyBones.LeftThumbProximal, HumanBodyBones.LeftLittleDistal), ("Right fingers", HumanBodyBones.RightThumbProximal, HumanBodyBones.RightLittleDistal),
+            ("Left leg", HumanBodyBones.LeftUpperLeg, HumanBodyBones.LeftUpperLeg), ("Right leg", HumanBodyBones.RightUpperLeg, HumanBodyBones.RightUpperLeg),
+        };
 
         /// <summary>Color scale from green for low to red for high costs.</summary>
         static Color Heat(float share) => Color.HSVToRGB(Mathf.Lerp(0.36f, 0f, share), 0.72f, 0.86f);

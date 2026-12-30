@@ -99,6 +99,9 @@ namespace Posefinder.Unity
             }
         }
 
+        /// <summary>Whether the database contains a tag.</summary>
+        public bool HasTag(string name) => Array.IndexOf(_tagNames, name) >= 0;
+
         /// <summary>Bit mask of tags given by name.</summary>
         public ulong Tags(params string[] names)
         {

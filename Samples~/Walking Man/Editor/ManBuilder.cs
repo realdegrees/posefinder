@@ -93,11 +93,14 @@ namespace Posefinder.Sample.Editor
         /// <summary>Adds the pose layer and attaches the torch to the hand.</summary>
         public static TorchBearer GiveTorch(GameObject man, string folder)
         {
-            // The mask contains arms and fingers.
-            var hands = new AvatarMask();
-            for (var part = AvatarMaskBodyPart.Root; part < AvatarMaskBodyPart.LastBodyPart; part++)
-                hands.SetHumanoidBodyPartActive(part, part is AvatarMaskBodyPart.LeftArm or AvatarMaskBodyPart.RightArm or AvatarMaskBodyPart.LeftFingers or AvatarMaskBodyPart.RightFingers);
-            Save(hands, folder + "/Torch Hands.mask");
+            // The right hand holds the torch. The left arm has no weight and is controlled by the locomotion.
+            PoseMask Mask(string name, float arm, float torso)
+            {
+                var mask = ScriptableObject.CreateInstance<PoseMask>();
+                mask.Set(AvatarMaskBodyPart.RightArm, arm).Set(AvatarMaskBodyPart.RightFingers, 1f).Set(AvatarMaskBodyPart.Body, torso);
+                Save(mask, $"{folder}/Torch {name}.asset");
+                return mask;
+            }
 
             AnimationClip Clip(string name)
             {
@@ -110,7 +113,11 @@ namespace Posefinder.Sample.Editor
             bearer.carryPose = Clip("Torch Carried");
             bearer.attackClip = Clip("Torch Swung");
             bearer.twoHandedPose = Clip("Torch in Both Hands");
-            bearer.avatarMask = hands;
+            bearer.standingMask = Mask("Standing", 1f, 1f);
+            bearer.crouchedMask = Mask("Crouched", 1f, 0f);
+            bearer.relaxedMask = Mask("Relaxed", 0.6f, 0f);
+            bearer.firmMask = Mask("Firm", 0.9f, 0f);
+            bearer.twoHandedMask = Resources.Load<PoseMask>("Posefinder/Arms and Torso");
             bearer.torch = Torch(folder);
             Transform grip = Find(man.transform, "RightGrip");
             bearer.torch.transform.SetParent(grip, false);

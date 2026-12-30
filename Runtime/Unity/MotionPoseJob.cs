@@ -28,8 +28,8 @@ namespace Posefinder.Unity
         public bool Restart;
 
         public RootPose Body;
-        /// <summary>Weight of the foot targets. 0 while a layered clip controls the lower body.</summary>
-        public float FeetShare;
+        /// <summary>Weights of the foot targets, left and right. 0 while a layered clip controls the leg.</summary>
+        public Vector2 FeetShare;
         /// <summary>The rendered root relative to the transform.</summary>
         public RootPose Offset;
         /// <summary>Size of the character. Lengths of the pose table are multiplied by it.</summary>
@@ -269,11 +269,12 @@ namespace Posefinder.Unity
         {
             if (Memory == null || Memory->Poses.Values == null) return;
             if (Memory->Now.HasTorso && Memory->Now.BendTorso) Spine.Rotate(stream, Memory->Now.Torso);
-            if (Memory->Now.FeetShare <= 0f) return;
-            float share = Memory->Now.FeetShare;
+            Vector2 shares = Memory->Now.FeetShare;
+            float share = Mathf.Max(shares.x, shares.y);
+            if (share <= 0f) return;
             // During transitions the ankles of the blended joints differ from the blended foot targets.
             Vector3 left = Left.Ankle.GetPosition(stream), right = Right.Ankle.GetPosition(stream);
-            Vector3 toLeft = Vector3.Lerp(left, Memory->Feet.Left, share), toRight = Vector3.Lerp(right, Memory->Feet.Right, share);
+            Vector3 toLeft = Vector3.Lerp(left, Memory->Feet.Left, shares.x), toRight = Vector3.Lerp(right, Memory->Feet.Right, shares.y);
             bool fresh = Memory->FeetStep != Memory->Step;
             if (fresh)
             {
@@ -281,8 +282,8 @@ namespace Posefinder.Unity
                 Lower(stream, toLeft, toRight);
             }
             if (Memory->Lowered > 0f) Pelvis.SetPosition(stream, Pelvis.GetPosition(stream) - Vector3.up * (Memory->Lowered * share));
-            Solve(stream, ref Left, toLeft, Memory->Left.Twist * share);
-            Solve(stream, ref Right, toRight, Memory->Right.Twist * share);
+            Solve(stream, ref Left, toLeft, Memory->Left.Twist * shares.x);
+            Solve(stream, ref Right, toRight, Memory->Right.Twist * shares.y);
             if (!fresh) return;
             Memory->Left.Fell((Left.Ankle.GetPosition(stream) - toLeft).ToNumerics());
             Memory->Right.Fell((Right.Ankle.GetPosition(stream) - toRight).ToNumerics());

@@ -167,8 +167,8 @@ namespace Posefinder.Unity
         internal float AirborneRate = 1f;
         /// <summary>Tags of clips that are only played by a module and not selected by the pose search.</summary>
         internal ulong ReservedTags;
-        /// <summary>Weight of the foot targets of the pose search.</summary>
-        internal float FeetShare = 1f;
+        /// <summary>Weights of the foot targets of the pose search, left and right.</summary>
+        internal Vector2 FeetShare = Vector2.one;
         /// <summary>Weight of the periodic vertical movement of the body.</summary>
         internal float Bob = 1f;
         internal DrawnState* State => (DrawnState*)_state.GetUnsafePtr();
@@ -650,7 +650,7 @@ namespace Posefinder.Unity
             }
             now.DeltaTime = dt;
             now.Size = _size;
-            now.FeetShare = _gameLegs ? 0f : FeetShare;
+            now.FeetShare = _gameLegs ? Vector2.zero : FeetShare;
             if (_gameLegs || Matcher.Clip < 0)
             {
                 _last = _body;
