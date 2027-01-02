@@ -1,65 +1,89 @@
-<div align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="Documentation~/Images/banner-dark.png">
+  <img src="Documentation~/Images/banner-light.png" width="100%" alt="Posefinder: motion matching for Unity. Six silhouettes of a character go from standing to a sprint">
+</picture>
 
-# Posefinder
+**[Documentation](https://realdegrees.github.io/posefinder/)** &nbsp;·&nbsp; [Get started](#get-started) &nbsp;·&nbsp; [Your own character](https://realdegrees.github.io/posefinder/docs/getting-started/your-character/) &nbsp;·&nbsp; [Troubleshooting](https://realdegrees.github.io/posefinder/docs/troubleshooting/)
 
-**Motion matching for Unity.** Posefinder keeps choosing the recorded motion that best fits where the player wants to go. No state machine, no blend trees.
+Posefinder is multiplayer-ready motion matching: it turns a folder of animation clips into a character that moves. While the game runs, it keeps finding the recorded moment that best fits where the player is going. There is no state machine and no blend tree to build.
 
-<img src="Documentation~/Clips/course.webp" width="820" alt="A character runs a closed course: it vaults a low wall, steps onto a block, jumps a gap, climbs a high block, drops to the ground, runs a curve, vaults a rail, slides under a bar, walks sideways and backwards and crouches. Lines show the predicted path, the selected clip and the next best clips">
+<a href="https://realdegrees.github.io/posefinder/docs/troubleshooting/debug-view/"><img src="Documentation~/Clips/course.webp" width="100%" alt="A character runs a course: it vaults a wall, jumps a gap, climbs a high block, slides under a bar, walks and crouches. Lines show the predicted path and the selected clip"></a>
 
-The lines belong to the debug view, which works in the running game and in builds.
+## Built-in modules
 
-[Install](#install) &nbsp;&nbsp; [Get started](#get-started) &nbsp;&nbsp; [Documentation](#documentation) &nbsp;&nbsp; [License](#license)
+Everything here is a module that you add to a character when you need it. If one is missing, [write your own](https://realdegrees.github.io/posefinder/docs/modules/your-own-module/).
 
-</div>
-
-- **Your game moves the character.** The animation follows and catches up, so physics and multiplayer stay in your hands. Root motion or a blend of both are options.
-- **Vaults and climbs without markers in the level.** Pass the position, height and depth of an obstacle, and a suitable clip is fitted to it.
-- **Poses on top, weighted per bone.** Carry, aim or attack while moving, with your own masks.
-- **Fast.** With Burst, 100 characters take 1.2 ms on the main thread and 3.2 ms for their poses ([details](Documentation~/internals.md#performance)).
-- **Open to your own modules.** They can change the search, the pose and the debug view.
-
-<div align="center">
-
-<img src="Documentation~/Clips/poses.webp" width="820" alt="Four characters run and crouch in parallel: no pose, a one-handed pose with weight 0.6, with weight 0.9, and a two-handed pose. The arms are colored by the weight of the pose">
-
-Layered poses. Blue follows the search, orange the added pose.
-
-</div>
-
-## Requirements
-- Unity 6 with the Built-in or the Universal Render Pipeline
-- Humanoid characters
-- Your own animation clips, or those of Epic's free Game Animation Sample, for which an [import tool](Documentation~/animation-data.md) is included
-
-Finding obstacles and the ground is up to the game. Feet are not adapted to slopes or stairs.
-
-## Install
-In the Package Manager, select **+ > Install package from git URL** and enter:
-
-```
-https://github.com/realdegrees/posefinder.git#v0.2.2
-```
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://realdegrees.github.io/posefinder/docs/modules/jumps-and-falls/"><img src="Documentation~/Clips/jumps.webp" width="100%" alt="A character jumps on the spot, jumps while running and steps off a high edge"></a>
+      <br><b><a href="https://realdegrees.github.io/posefinder/docs/modules/jumps-and-falls/">Jumps and falls</a></b>
+      <br>Landings that touch the ground in time, from any height.
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://realdegrees.github.io/posefinder/docs/modules/vaults-and-climbs/"><img src="Documentation~/Clips/traversal.webp" width="100%" alt="A character vaults three walls and climbs onto a block"></a>
+      <br><b><a href="https://realdegrees.github.io/posefinder/docs/modules/vaults-and-climbs/">Vaults and climbs</a></b>
+      <br>Moves that fit the obstacle, with no markers to place.
+    </td>
+  </tr>
+  <tr></tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://realdegrees.github.io/posefinder/docs/modules/pose-layer/actions/"><img src="Documentation~/Clips/actions.webp" width="100%" alt="A character swings a torch and starts to run, with the body colored by what moves it"></a>
+      <br><b><a href="https://realdegrees.github.io/posefinder/docs/modules/pose-layer/actions/">Actions on the move</a></b>
+      <br>Swing, wave or carry while the legs keep running.
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://realdegrees.github.io/posefinder/docs/modules/foot-ik/"><img src="Documentation~/Clips/foot-ik.webp" width="100%" alt="Two characters walk down stairs and over uneven ground. With the module, the feet stand on the ground"></a>
+      <br><b><a href="https://realdegrees.github.io/posefinder/docs/modules/foot-ik/">Foot IK</a></b>
+      <br>Feet that stand on slopes, stairs and uneven ground.
+    </td>
+  </tr>
+  <tr></tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://realdegrees.github.io/posefinder/docs/modules/flinch/"><img src="Documentation~/Clips/flinch.webp" width="100%" alt="Balls hit two characters. One does not react, the other gives way at each hit"></a>
+      <br><b><a href="https://realdegrees.github.io/posefinder/docs/modules/flinch/">Hit flinch</a></b>
+      <br>The body gives way where it is hit, without any clips.
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://realdegrees.github.io/posefinder/docs/modules/hands/#reach-for-something-with-a-free-hand"><img src="Documentation~/Clips/reach.webp" width="100%" alt="A character reaches for the handle of a glass door, pushes it open and walks through"></a>
+      <br><b><a href="https://realdegrees.github.io/posefinder/docs/modules/hands/#reach-for-something-with-a-free-hand">Hand targets</a></b>
+      <br>Set a target, and the hand reaches for it and holds on.
+    </td>
+  </tr>
+  <tr></tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://realdegrees.github.io/posefinder/docs/modules/hands/#hold-an-object-with-both-hands"><img src="Documentation~/Clips/carry.webp" width="100%" alt="A character carries a box with both hands while it walks and turns"></a>
+      <br><b><a href="https://realdegrees.github.io/posefinder/docs/modules/hands/#hold-an-object-with-both-hands">Carrying things</a></b>
+      <br>Both hands stay on the object through starts and turns.
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://realdegrees.github.io/posefinder/docs/modules/pose-layer/aiming/"><img src="Documentation~/Clips/aiming.webp" width="100%" alt="A character aims a bow while crouched, switches to a rifle, aims it and jumps"></a>
+      <br><b><a href="https://realdegrees.github.io/posefinder/docs/modules/pose-layer/aiming/">Aiming</a></b>
+      <br>Point at a target while moving in any direction.
+    </td>
+  </tr>
+</table>
 
 ## Get started
-**Try the sample:** import **Walking Man** on the Samples tab of the package, select **Tools > Posefinder > Build Walking Man** and press Play. Its simple walk is generated by a script and
-shows the setup, not the quality of recorded motion.
 
-**Use your own character:**
-1. Create a **Motion Source**, assign the model and the clip folders and press **Bake**.
-2. Add a **Motion Character** component to the character and assign the baked database.
-3. Move the character with your own code. For precise starts and stops, [predict the movement](Documentation~/character-setup.md) from the input.
+You need Unity 6 with the Built-in or Universal Render Pipeline, and a Humanoid character.
 
-## Documentation
-[Animation data](Documentation~/animation-data.md) &nbsp;&nbsp; [Character setup](Documentation~/character-setup.md) &nbsp;&nbsp; [Pose layering](Documentation~/pose-layering.md) &nbsp;&nbsp; [Traversal and jumps](Documentation~/traversal-and-jumps.md) &nbsp;&nbsp; [Modules](Documentation~/modules.md) &nbsp;&nbsp; [Debug view](Documentation~/debug-view.md) &nbsp;&nbsp; [Performance, limits and architecture](Documentation~/internals.md)
+**1. Install the package.** In the Package Manager, select **+ > Install package from git URL**:
 
-## Credits
-- **Methods:** *Motion Matching and The Road to Next-Gen Animation* ([Clavet, GDC 2016](https://www.gdcvault.com/play/1022985/Motion-Matching-and-The-Road)),
-  *Learned Motion Matching* ([Holden, Kanoun, Perepichka, Popa, SIGGRAPH 2020](https://doi.org/10.1145/3386569.3392440)) for normalization and the search structure,
-  *Dead Blending* ([Holden, 2023](https://www.theorangeduck.com/page/dead-blending)) for transitions. Implemented from the published descriptions.
-- **Sample character:** body and eyes are *Body Male - Realistic* by Dan Ulrich from the [Human Base Meshes](https://www.blender.org/download/demo-files/#assets) 1.4.1 of the Blender
-  Foundation, CC0. Everything else in the sample was created for this package with [Blender](https://www.blender.org) and scripts.
-- **Animations in the clips above:** [Game Animation Sample](https://www.fab.com/listings/880e319a-a59e-4ed2-b268-b32dac7fa016) by Epic Games, not included in this repository.
-- **Runtime dependency:** [Unity Burst](https://docs.unity3d.com/Packages/com.unity.burst@latest).
+```
+https://github.com/realdegrees/posefinder.git#v0.3.0
+```
+
+**2. Bring in animation clips.** Posefinder comes without any. Use your own, or [import Epic's free Game Animation Sample](https://realdegrees.github.io/posefinder/docs/animation-data/game-animation-sample/) with the included tool. The films on this page show its clips.
+
+**3. Press Play.** [Try the sample scene](https://realdegrees.github.io/posefinder/docs/getting-started/sample/), or follow the guide for your game:
+[Third person](https://realdegrees.github.io/posefinder/docs/guides/third-person/) &nbsp;·&nbsp; [Shooter](https://realdegrees.github.io/posefinder/docs/guides/shooter/) &nbsp;·&nbsp; [Multiplayer](https://realdegrees.github.io/posefinder/docs/guides/multiplayer/) &nbsp;·&nbsp; [Crowds](https://realdegrees.github.io/posefinder/docs/guides/crowds/)
 
 ## License
-[MIT](LICENSE.md). The body and eyes of the sample character are CC0. Clips exported from the Game Animation Sample are subject to the [Fab Standard License](https://www.fab.com/eula).
+
+[MIT](LICENSE.md). Clips from the Game Animation Sample are subject to the [Fab Standard License](https://www.fab.com/eula).
+
+<sub>Built on the ideas of [Motion Matching](https://www.gdcvault.com/play/1022985/Motion-Matching-and-The-Road) (Clavet), [Learned Motion Matching](https://doi.org/10.1145/3386569.3392440) (Holden et al.) and [Dead Blending](https://www.theorangeduck.com/page/dead-blending) (Holden). The sample character is made from the CC0 [Human Base Meshes](https://www.blender.org/download/demo-files/#assets) of the Blender Foundation by Dan Ulrich.</sub>

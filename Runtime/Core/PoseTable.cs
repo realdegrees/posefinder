@@ -114,6 +114,9 @@ namespace Posefinder
             for (int i = 0; i < Width; i++) pose[i] = Min[i] + Step[i] * (a[i] + (b[i] - a[i]) * t);
             PoseMath.Normalize(pose + PoseLayout.BodyRotation);
         }
+
+        /// <summary>One value of a frame.</summary>
+        public float this[int frame, int value] => Min[value] + Step[value] * Values[(long)frame * Width + value];
     }
 
     /// <summary>Operations on quaternions stored as four consecutive floats x, y, z, w.</summary>

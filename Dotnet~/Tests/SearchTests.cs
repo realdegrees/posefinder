@@ -115,4 +115,42 @@ public unsafe class SearchTests
         db.Normalize(raw, row);
         Assert.That(Made.Find(db, row, Any).Frame, Is.EqualTo(700));
     }
+
+    static Database Preferred(float preference)
+    {
+        Clip walk = Made.Walk("walk", 2f), like = Made.Walk("like", 2.05f), run = Made.Walk("run", 5f);
+        return DatabaseBuilder.Build(Made.Schema(), new[] { walk, new Clip(like.Name, like.FrameRate, like.Root, like.Bones, preference: preference), run });
+    }
+
+    [Test]
+    public void Preferred_clip_is_selected_when_it_fits_about_as_well()
+    {
+        int Picked(float preference, int from)
+        {
+            Database db = Preferred(preference), plain = Preferred(0f);
+            float[] raw = new float[db.Schema.Size], query = new float[db.Schema.Stride];
+            for (int i = 0; i < raw.Length; i++) raw[i] = plain.Scale[i] > 0f ? plain.Rows[from * plain.Schema.Stride + i] / plain.Scale[i] + plain.Mean[i] : plain.Mean[i];
+            db.Normalize(raw, query);
+            return db.ClipAt(Made.Find(db, query, Any).Frame);
+        }
+        Assert.That(Picked(0f, 10), Is.EqualTo(0));
+        Assert.That(Picked(2f, 10), Is.EqualTo(1));
+        Assert.That(Picked(2f, 140), Is.EqualTo(2), "a clip that fits much better is still selected");
+        Assert.That(Preferred(0f).Schema.HasPreference, Is.False);
+    }
+
+    [Test]
+    public void Preference_does_not_change_the_result_of_the_boxes()
+    {
+        Database db = Preferred(1f);
+        var random = new Random(3);
+        for (int i = 0; i < 200; i++)
+        {
+            float[] query = Between(db, random);
+            query[db.Schema.Size] = 0f;
+            var all = new[] { new FrameRange(0, db.FrameCount) };
+            SearchResult found = Made.Find(db, query, Any, all);
+            Assert.That((found.Frame, found.Cost), Is.EqualTo(Slowly(db, query, default, all)));
+        }
+    }
 }

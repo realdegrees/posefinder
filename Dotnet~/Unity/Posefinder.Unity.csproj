@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Compiles the Unity part without the editor, to find mistakes early:
+  <!-- The same assemblies as in Unity, compiled without the editor to find mistakes early. Posefinder.Editor.csproj includes the others:
        dotnet build -p:UnityManaged=<editor>/Data/Managed/UnityEngine -p:UnityPackages=<a project>/Library/ScriptAssemblies -->
   <PropertyGroup>
     <TargetFramework>netstandard2.1</TargetFramework>
@@ -12,7 +12,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../Runtime/Unity/**/*.cs" />
-    <Compile Include="../../Editor/**/*.cs" />
     <ProjectReference Include="../Core/Posefinder.Core.csproj" />
     <Reference Include="$(UnityManaged)/*.dll" Private="false" />
     <Reference Include="$(UnityPackages)/Unity.Burst.dll" Private="false" />

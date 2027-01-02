@@ -1,7 +1,0 @@
-{
-  "name": "Posefinder.Sample.Editor",
-  "rootNamespace": "Posefinder.Sample.Editor",
-  "references": ["Posefinder.Core", "Posefinder.Unity", "Posefinder.Editor", "Posefinder.Sample"],
-  "includePlatforms": ["Editor"],
-  "autoReferenced": true
-}

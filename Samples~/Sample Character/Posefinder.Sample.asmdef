@@ -1,0 +1,6 @@
+{
+  "name": "Posefinder.Sample",
+  "rootNamespace": "Posefinder.Sample",
+  "references": ["Posefinder.Core", "Posefinder.Unity", "Posefinder.Modules"],
+  "autoReferenced": true
+}

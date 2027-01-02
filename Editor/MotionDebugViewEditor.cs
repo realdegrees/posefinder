@@ -15,16 +15,16 @@ namespace Posefinder.Editor
             {
                 (MotionDebugLayers.Query, "Predicted Path", "Trajectory the pose search is queried with. Points mark the compared times, arrows the headings."),
                 (MotionDebugLayers.Match, "Selected Clip", "Trajectory of the selected clip around its current frame, at the same times."),
-                (MotionDebugLayers.Candidates, "Next Best Clips", "Trajectories of the three other clips with the lowest costs. Requires an additional search on the main thread for every character with this layer."),
+                (MotionDebugLayers.Candidates, "Possible Clips", "Trajectories of all clips the search could select, each from its best frame. The higher the cost, the fainter the line. Requires an additional search on the main thread for every character with this layer."),
                 (MotionDebugLayers.Transitions, "Transitions", "Marks on the path where the playback changed to another clip or frame."),
                 (MotionDebugLayers.PoseFeatures, "Pose Features", "Positions and velocities of the compared bones in the selected frame."),
             }),
             ("Character", new[]
             {
-                (MotionDebugLayers.FootLocking, "Locked Feet", "Feet that are locked to the ground."),
-                (MotionDebugLayers.Velocity, "Velocity", "Current and desired velocity."),
+                (MotionDebugLayers.Desired, "Desired Velocity", "Velocity the player asks for."),
+                (MotionDebugLayers.Root, "Root", "The rendered root on the ground, with a line to the simulated root."),
+                (MotionDebugLayers.Velocity, "Velocity", "Current velocity."),
                 (MotionDebugLayers.History, "Path History", "Path of the last 1.5 seconds."),
-                (MotionDebugLayers.RootOffset, "Root Offset", "Distance between the simulated and the rendered root."),
                 (MotionDebugLayers.LayerWeights, "Layer Weights", "Body colored by the weight of layered clips."),
                 (MotionDebugLayers.Modules, "Modules", "Output of the modules."),
             }),

@@ -5,45 +5,6 @@ using System.Numerics;
 
 namespace Posefinder
 {
-    /// <summary>Position and yaw of a character. Y is up. Yaw 0 faces +Z, positive yaw rotates toward +X.</summary>
-    public readonly struct RootPose
-    {
-        public readonly Vector3 Position;
-        /// <summary>Yaw in radians.</summary>
-        public readonly float Yaw;
-
-        public RootPose(Vector3 position, float yaw)
-        {
-            Position = position;
-            Yaw = yaw;
-        }
-
-        public Vector2 Forward => new Vector2(Real.Sin(Yaw), Real.Cos(Yaw));
-
-        /// <summary>Transforms a direction from world to local space.</summary>
-        public Vector3 ToLocalDirection(Vector3 world)
-        {
-            float s = Real.Sin(Yaw), c = Real.Cos(Yaw);
-            return new Vector3(world.X * c - world.Z * s, world.Y, world.X * s + world.Z * c);
-        }
-
-        public Vector3 ToLocalPoint(Vector3 world) => ToLocalDirection(world - Position);
-
-        public Vector3 ToWorldDirection(Vector3 local)
-        {
-            float s = Real.Sin(Yaw), c = Real.Cos(Yaw);
-            return new Vector3(local.X * c + local.Z * s, local.Y, local.Z * c - local.X * s);
-        }
-
-        public Vector3 ToWorldPoint(Vector3 local) => Position + ToWorldDirection(local);
-
-        /// <summary>Applies a pose given in the local space of this one.</summary>
-        public RootPose Then(RootPose local) => new RootPose(ToWorldPoint(local.Position), Yaw + local.Yaw);
-
-        /// <summary>Expresses <paramref name="other"/> in the local space of this pose. The yaw is the shortest rotation.</summary>
-        public RootPose To(RootPose other) => new RootPose(ToLocalPoint(other.Position), MathF.IEEERemainder(other.Yaw - Yaw, 2f * MathF.PI));
-    }
-
     /// <summary>A range of frames with tags. Both ends are inclusive.</summary>
     public readonly struct TagRange
     {
@@ -69,10 +30,12 @@ namespace Posefinder
         /// <summary>The first and the last frame show the same pose, and playback continues at the start.</summary>
         public bool Loops { get; }
         public IReadOnlyList<TagRange> Tags { get; }
+        /// <summary>Cost by which this clip may be worse than a clip without a preference and is still selected. 0 or more.</summary>
+        public float Preference { get; }
 
         public int FrameCount => Root.Length;
 
-        public Clip(string name, float frameRate, RootPose[] root, Vector3[] bones, bool loops = false, IReadOnlyList<TagRange>? tags = null)
+        public Clip(string name, float frameRate, RootPose[] root, Vector3[] bones, bool loops = false, IReadOnlyList<TagRange>? tags = null, float preference = 0f)
         {
             if (root.Length < 2) throw new ArgumentException($"{name} has fewer than two frames.", nameof(root));
             if (!(frameRate > 0f)) throw new ArgumentOutOfRangeException(nameof(frameRate));
@@ -83,6 +46,8 @@ namespace Posefinder
             Bones = bones;
             Loops = loops;
             Tags = tags ?? Array.Empty<TagRange>();
+            if (!(preference >= 0f)) throw new ArgumentOutOfRangeException(nameof(preference));
+            Preference = preference;
             foreach (TagRange range in Tags)
                 if (range.First < 0 || range.Last >= root.Length || range.First > range.Last)
                     throw new ArgumentException($"{name} has {root.Length} frames, but a tag range from {range.First} to {range.Last}.", nameof(tags));

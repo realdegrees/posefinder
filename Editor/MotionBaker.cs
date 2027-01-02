@@ -70,7 +70,7 @@ namespace Posefinder.Editor
                 }
                 string name = Name(pieces, i);
                 bool loops = MotionSource.ContainsAny(name, source.loops);
-                clips.Add(new Clip(name, read.FrameRate, read.Root, Compared(read.Bones, source, frames), loops, tags));
+                clips.Add(new Clip(name, read.FrameRate, read.Root, Compared(read.Bones, source, frames), loops, tags, source.PreferenceOf(piece.Path)));
                 byte[] stands = Stands(read, notes);
                 AddSwing(read, stands, loops);
                 poses.Add(read.Poses);
@@ -280,7 +280,7 @@ namespace Posefinder.Editor
         {
             int at = Index(names, tag);
             // Bit 63 is reserved for Database.NoEntry.
-            if (at >= 63) throw new InvalidOperationException("A database supports at most 63 tags.");
+            if (at >= 57) throw new InvalidOperationException("A database supports at most 57 tags.");
             return 1UL << at;
         }
 

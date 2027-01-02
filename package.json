@@ -1,7 +1,7 @@
 {
   "name": "com.realdegrees.posefinder",
   "displayName": "Posefinder",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "unity": "6000.0",
   "description": "Motion matching for Unity: runtime pose search over a baked animation database, with per-body-part pose layering.",
   "keywords": [
@@ -16,7 +16,7 @@
     "url": "https://github.com/realdegrees"
   },
   "license": "MIT",
-  "documentationUrl": "https://github.com/realdegrees/posefinder#readme",
+  "documentationUrl": "https://realdegrees.github.io/posefinder/",
   "repository": {
     "type": "git",
     "url": "https://github.com/realdegrees/posefinder.git"
@@ -31,9 +31,9 @@
   },
   "samples": [
     {
-      "displayName": "Walking Man",
-      "description": "Character with procedural locomotion, keyboard input, layered poses for carrying a torch, and an attack.",
-      "path": "Samples~/Walking Man"
+      "displayName": "Sample Character",
+      "description": "Character with keyboard input and a menu command that builds a scene with your baked database. Contains no animations.",
+      "path": "Samples~/Sample Character"
     }
   ]
 }

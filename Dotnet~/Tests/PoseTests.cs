@@ -77,6 +77,13 @@ public unsafe class PoseTests
     }
 
     [Test]
+    public void Body_does_not_flip_when_the_new_clip_turns_past_half_a_turn()
+    {
+        List<float[]> shown = Blended(t => Pose(0f, About(0f, 1f, 0f, 0f)), t => Pose(0f, About(0f, 1f, 0f, 2.6f + (t - 1f) * 6f)), 0.3f, 60);
+        for (int i = 1; i < shown.Count; i++) Assert.That(Between(Rotation(shown[i]), Rotation(shown[i - 1])), Is.LessThan(0.5f), $"step {i}");
+    }
+
+    [Test]
     public void Transition_is_continuous_and_converges()
     {
         List<float[]> shown = Blended(t => Pose(t * 2f, About(0f, 1f, 0f, t)), t => Pose(-1f, About(1f, 0f, 0f, 1f)), 0.3f, 60);
@@ -90,60 +97,6 @@ public unsafe class PoseTests
     }
 
     [Test]
-    public void Locked_foot_keeps_its_position()
-    {
-        var settings = FootLockSettings.Default;
-        var foot = new FootLock();
-        Vector3 first = default;
-        for (int i = 0; i < 20; i++)
-        {
-            Vector3 drawn = foot.Step(new Vector3(i * 0.005f, 0.02f, 0f), true, 0f, 1f / 60f, settings);
-            if (i == 0) first = drawn;
-            Assert.That(drawn, Is.EqualTo(first));
-        }
-    }
-
-    [Test]
-    public void Released_foot_returns_continuously()
-    {
-        var settings = FootLockSettings.Default;
-        var foot = new FootLock();
-        Vector3 last = default;
-        for (int i = 0; i < 120; i++)
-        {
-            bool contact = i < 60;
-            var clip = new Vector3(MathF.Min(i, 60) * 0.02f, contact ? 0f : 0.1f, 0f);
-            Vector3 drawn = foot.Step(clip, contact, 0f, 1f / 60f, settings);
-            if (i > 0) Assert.That(new Vector2(drawn.X - last.X, drawn.Z - last.Z).Length(), Is.LessThan(0.06f), $"step {i}");
-            last = drawn;
-        }
-        Assert.That(Vector3.Distance(last, new Vector3(1.2f, 0.1f, 0f)), Is.LessThan(1e-5f));
-    }
-
-    [Test]
-    public void Locked_foot_keeps_its_rotation()
-    {
-        var foot = new FootLock();
-        for (int i = 0; i < 30; i++) foot.Step(default, true, 0.01f, 1f / 60f, FootLockSettings.Default);
-        Assert.That(foot.Twist, Is.EqualTo(-0.29f).Within(1e-4f));
-        for (int i = 0; i < 90; i++) foot.Step(default, true, 0.01f, 1f / 60f, FootLockSettings.Default);
-        Assert.That(foot.Twist, Is.EqualTo(-40f * MathF.PI / 180f).Within(1e-4f));
-        for (int i = 0; i < 10; i++) foot.Step(default, false, 0.01f, 1f / 60f, FootLockSettings.Default);
-        Assert.That(foot.Twist, Is.EqualTo(0f).Within(1e-4f));
-    }
-
-    [Test]
-    public void Moving_foot_is_not_locked()
-    {
-        var foot = new FootLock();
-        foot.Step(default, false, 0f, 1f / 60f, FootLockSettings.Default);
-        foot.Step(new Vector3(0f, 0f, 0.05f), true, 0f, 1f / 60f, FootLockSettings.Default);
-        Assert.That(foot.Planted, Is.False);
-        foot.Step(new Vector3(0f, 0f, 0.055f), true, 0f, 1f / 60f, FootLockSettings.Default);
-        Assert.That(foot.Planted, Is.True);
-    }
-
-    [Test]
     public void Playback_rate_is_adapted_before_the_stride()
     {
         StrideWarpSettings settings = StrideWarpSettings.Default;
@@ -151,6 +104,14 @@ public unsafe class PoseTests
         Stride fast = Stride.Fit(new Vector2(0f, 4f), new Vector2(0f, 5.4f), settings);
         Assert.That(fast.Playback * fast.Length, Is.EqualTo(1.35f).Within(1e-4f));
         Assert.That(Stride.Fit(new Vector2(0f, 4f), default, settings).Playback, Is.EqualTo(1f));
+        StrideWarpSettings late = settings;
+        late.MinSpeed = 0.3f;
+        Assert.That(Stride.Fit(new Vector2(0f, 2f), new Vector2(0f, 0.25f), settings).Length, Is.LessThan(1f));
+        Assert.That(Stride.Fit(new Vector2(0f, 2f), new Vector2(0f, 0.25f), late).Length, Is.EqualTo(1f));
+        // Slow for a moment in a turn: the clip keeps to its range. Three times as fast as all clips: it leaves it.
+        Assert.That(Stride.Fit(new Vector2(0f, 0.5f), new Vector2(0f, 4f), settings).Playback, Is.EqualTo(1f + settings.Range).Within(1e-4f));
+        Assert.That(Stride.Fit(new Vector2(0f, 4f), new Vector2(0f, 12f), settings, 1f / 3f).Playback, Is.EqualTo(3f / settings.MaxStrideScale).Within(1e-4f));
+        Assert.That(Stride.Fit(new Vector2(0f, 2f), new Vector2(0f, 0.6f), settings, 1f / 0.3f).Playback, Is.EqualTo(0.3f / settings.MinStrideScale).Within(1e-4f));
     }
 
     [Test]
@@ -213,17 +174,64 @@ public unsafe class PoseTests
     }
 
     [Test]
+    public void Path_continues_past_the_last_frame_at_its_speed()
+    {
+        var warped = new WarpedPath(Straight(40), new[] { new WarpMark(0, default), new WarpMark(20, new RootPose(new Vector3(0f, 0f, 3f), 0f), 12) });
+        float step = warped.At(38f).Position.Z - warped.At(37f).Position.Z;
+        Assert.That(warped.Beyond(38f, 0.6f).Position.Z - warped.At(38f).Position.Z, Is.EqualTo(step * 0.6f).Within(1e-4f));
+        Assert.That(warped.Beyond(38f, 0f).Position, Is.EqualTo(warped.At(38f).Position));
+    }
+
+    [Test]
     public void Path_matches_the_entry_and_exit_speed()
     {
         var start = new RootPose(default, 0f);
         var warped = new WarpedPath(Straight(60), new[] { new WarpMark(0, start), new WarpMark(30, new RootPose(new Vector3(0f, 0f, 3f), 0f), 20) });
         Assert.That(warped.Rate(5f), Is.EqualTo(1f), "it keeps its own pace unless asked");
         // The clip runs at 3 metres a second.
-        warped.MeetSpeeds(30f, 2.4f, 3.6f, 50);
+        warped.MeetSpeeds(30f, 2.4f, 3.6f, 50, PathPaceSettings.Default);
         Assert.That(warped.Rate(0f), Is.EqualTo(0.8f).Within(1e-3f));
-        Assert.That(warped.Rate(25f), Is.EqualTo(1f));
+        Assert.That(warped.Rate(25f), Is.EqualTo(0.9f).Within(1e-3f), "between the speed of the character and that of the clip");
         Assert.That(warped.Rate(50f), Is.EqualTo(1.2f).Within(1e-3f));
         for (float f = 0.5f; f <= 60f; f += 0.5f) Assert.That(MathF.Abs(warped.Rate(f) - warped.Rate(f - 0.5f)), Is.LessThan(0.02f));
+    }
+
+    [TestCase(0.5f), TestCase(1f), TestCase(1.8f)]
+    public void Pace_keeps_the_speed_on_a_shortened_or_extended_path(float stretched)
+    {
+        // The clip runs at 3 metres a second, and so does the character.
+        var warped = new WarpedPath(Straight(60), new[] { new WarpMark(0, default), new WarpMark(30, new RootPose(new Vector3(0f, 0f, 1f + 2f * stretched), 0f), 10) });
+        warped.MeetSpeeds(30f, 3f, 3f, 50, new PathPaceSettings(0.5f, 2.5f, 0f));
+        float from = 3f * 20f / 30f, seconds = 0f;
+        for (float f = 10f; f < 30f; f += warped.Rate(f) * 0.1f) seconds += 0.1f / 30f;
+        Assert.That(2f * stretched / seconds, Is.EqualTo(3f).Within(0.25f));
+        Assert.That(warped.Rate(20f), Is.EqualTo(from / (2f * stretched)).Within(0.02f));
+        for (float f = 0.1f; f <= 60f; f += 0.1f) Assert.That(MathF.Abs(warped.Rate(f) - warped.Rate(f - 0.1f)), Is.LessThan(0.06f));
+    }
+
+    [Test]
+    public void Parts_can_share_one_pace()
+    {
+        // The first part is shortened and the second one is extended.
+        WarpedPath Warped() => new WarpedPath(Straight(60), new[] { new WarpMark(0, default), new WarpMark(20, new RootPose(new Vector3(0f, 0f, 1.5f), 0f), 5), new WarpMark(40, new RootPose(new Vector3(0f, 0f, 4.5f), 0f)) });
+        WarpedPath own = Warped(), even = Warped();
+        own.MeetSpeeds(30f, 3f, 3f, 50, PathPaceSettings.Default);
+        even.MeetSpeeds(30f, 3f, 3f, 50, PathPaceSettings.Default, true);
+        Assert.That(own.Rate(14f) - own.Rate(30f), Is.GreaterThan(0.5f));
+        for (float f = 10f; f <= 39f; f += 0.5f) Assert.That(even.Rate(f), Is.EqualTo(even.Rate(20f)).Within(1e-4f), $"frame {f}");
+        Assert.That(even.Rate(20f), Is.EqualTo(PathPace.Rate(35f / 30f, 4.1f, 3f, 3f, 0f, PathPaceSettings.Default)).Within(0.06f), "fitted to the speed at both ends");
+    }
+
+    [Test]
+    public void Pace_stays_within_its_limits()
+    {
+        var settings = new PathPaceSettings(0.8f, 1.5f, 6f);
+        Assert.That(PathPace.Rate(0.3f, 0.1f, 5f, 5f, 0f, settings), Is.EqualTo(1.5f));
+        Assert.That(PathPace.Rate(0.3f, 0f, 5f, 5f, 0f, settings), Is.EqualTo(1.5f));
+        Assert.That(PathPace.Rate(0.3f, 9f, 5f, 5f, 0f, settings), Is.EqualTo(0.8f));
+        Assert.That(PathPace.Rate(0.3f, 0.1f, 5f, 5f, 5f, settings), Is.EqualTo(1.2f).Within(1e-4f), "it is not thrown up");
+        Assert.That(PathPace.Rate(0.3f, 0.1f, 5f, 5f, 8f, settings), Is.EqualTo(1f), "a clip that is faster itself keeps its rate");
+        Assert.That(PathPace.Rate(0.3f, 1f, 0f, 0f, 0f, settings), Is.EqualTo(1f));
     }
 
     /// <summary>Runs at 0.1 m per frame with a pause of ten frames.</summary>

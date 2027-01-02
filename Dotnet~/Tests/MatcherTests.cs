@@ -54,6 +54,98 @@ public class MatcherTests
     }
 
     [Test]
+    public void Held_clip_continues_until_it_is_released()
+    {
+        var matcher = new Matcher(Plain());
+        var runner = new Runner();
+        Run(matcher, runner, 0.5f);
+        matcher.HoldsClip = true;
+        int searches = matcher.Searches;
+        Run(matcher, runner, 0.5f);
+        Assert.That(matcher.Searches, Is.EqualTo(searches));
+        runner.Velocity = new Vector2(0f, 4f);
+        Run(matcher, runner, 0.5f);
+        Assert.That(matcher.Searches, Is.GreaterThan(searches));
+        matcher.HoldsClip = false;
+        Run(matcher, runner, 0.5f);
+        Assert.That(matcher.ClipRange.Name, Is.EqualTo("run"));
+    }
+
+    [Test]
+    public void Turn_in_place_selects_a_clip_that_does_not_move()
+    {
+        var matcher = new Matcher(Data(("stand", 0f, 0f, 0f, Stand), ("turn", 0f, 1f, 0f, Stand), ("curve", 1.5f, 1f, 0f, Stand)));
+        var runner = new Runner { Velocity = new Vector2(0f, 1.5f), Turning = 1f };
+        Run(matcher, runner, 1f);
+        Assert.That(matcher.ClipRange.Name, Is.EqualTo("curve"));
+        Assert.That(matcher.TurnLeft(out _), Is.EqualTo(0f));
+        matcher.TurnsInPlace = true;
+        runner.Velocity = default;
+        Run(matcher, runner, 0.2f);
+        Assert.That(matcher.ClipRange.Name, Is.EqualTo("turn"));
+        float left = matcher.TurnLeft(out float time);
+        Assert.That(time, Is.EqualTo((matcher.ClipRange.End - 1 - matcher.Frame) / 30f).Within(1e-3f));
+        Assert.That(left, Is.EqualTo(time).Within(0.05f));
+        Assert.That(matcher.TurnIn(0.1f, 1f), Is.EqualTo(0.1f).Within(1e-3f));
+    }
+
+    [Test]
+    public void Without_a_standing_clip_the_pose_is_held()
+    {
+        var matcher = new Matcher(Data(("walk", 1.5f, 0f, 0f, Move), ("run", 4f, 0f, 0f, Move)));
+        var runner = new Runner { Velocity = new Vector2(0f, 1.5f) };
+        Run(matcher, runner, 1f);
+        Assert.That(matcher.IsHalted, Is.False);
+        runner.Velocity = default;
+        Run(matcher, runner, 0.3f);
+        (float frame, int cuts) = (matcher.Frame, matcher.Cuts);
+        Run(matcher, runner, 1f);
+        Assert.That(matcher.IsHalted, Is.True);
+        Assert.That((matcher.Frame, matcher.Cuts), Is.EqualTo((frame, cuts)));
+        runner.Velocity = new Vector2(0f, 4f);
+        Run(matcher, runner, 0.5f);
+        Assert.That(matcher.IsHalted, Is.False);
+        Assert.That(matcher.ClipRange.Name, Is.EqualTo("run"));
+    }
+
+    [Test]
+    public void Standing_clips_that_are_never_selected_do_not_count()
+    {
+        var matcher = new Matcher(Data(("walk", 1.5f, 0f, 0f, Move), ("climb", 0f, 0f, 0f, Stand)));
+        var runner = new Runner { Velocity = new Vector2(0f, 1.5f) };
+        Run(matcher, runner, 1f, new TagFilter { None = Stand });
+        runner.Velocity = default;
+        Run(matcher, runner, 0.3f, new TagFilter { None = Stand });
+        Assert.That(matcher.IsHalted, Is.True);
+    }
+
+    [Test]
+    public void With_a_standing_clip_nothing_halts()
+    {
+        var matcher = new Matcher(Plain());
+        var runner = new Runner { Velocity = new Vector2(0f, 1.5f) };
+        Run(matcher, runner, 1f);
+        runner.Velocity = default;
+        float before = matcher.Frame;
+        Run(matcher, runner, 0.5f);
+        Assert.That(matcher.IsHalted, Is.False);
+        Assert.That(matcher.ClipRange.Name, Is.EqualTo("stand"));
+        Assert.That(matcher.Frame, Is.Not.EqualTo(before));
+    }
+
+    [Test]
+    public void Clip_played_by_the_game_does_not_halt()
+    {
+        var matcher = new Matcher(Data(("walk", 1.5f, 0f, 0f, Move), ("wave", 1f, 0f, 0f, Crouched)));
+        var runner = new Runner();
+        Run(matcher, runner, 0.5f, new TagFilter { None = Crouched });
+        Assert.That(matcher.IsHalted, Is.True);
+        matcher.Play(121, 181);
+        matcher.Advance(Dt, 1f);
+        Assert.That(matcher.Frame, Is.EqualTo(121.5f).Within(0.01f));
+    }
+
+    [Test]
     public void Reversal_triggers_an_immediate_search()
     {
         var matcher = new Matcher(Plain()) { Settings = MatcherSettings.Default with { SearchInterval = 10f } };
@@ -63,6 +155,35 @@ public class MatcherTests
         runner.Velocity = new Vector2(0f, -4f);
         Run(matcher, runner, Dt * 0.5f);
         Assert.That(matcher.Cuts, Is.EqualTo(before + 1));
+    }
+
+    [Test]
+    public void The_query_moves_in_the_direction_of_the_character()
+    {
+        MotionData data = Data(("run", 4f, 0f, 0f, Move), ("run right", 4f, 0f, MathF.PI / 2f, Move));
+        Schema schema = data.Database.Schema;
+        float[] Ask(Vector2 velocity)
+        {
+            var matcher = new Matcher(data);
+            var runner = new Runner { Velocity = new Vector2(0f, 4f) };
+            Run(matcher, runner, 0.5f);
+            matcher.RootVelocity = velocity;
+            runner.Velocity = new Vector2(4f, 0f);
+            Assert.That(matcher.Prepare(runner.Body, runner, default, new float[schema.Stride], out _), Is.True);
+            return matcher.LastQuery;
+        }
+        float[] straight = Ask(new Vector2(0f, 4f)), turned = Ask(new Vector2(4f, 0f));
+        Database db = data.Database;
+        float Of(float[] row, int i) => db.Scale[i] > 0f ? row[i] / db.Scale[i] + db.Mean[i] : db.Mean[i];
+        for (int c = 0; c < schema.Channels.Count; c++)
+        {
+            Channel channel = schema.Channels[c];
+            if (channel.Kind != ChannelKind.BoneVelocity && channel.Kind != ChannelKind.RootVelocity) continue;
+            int right = schema.Offset(c), ahead = right + channel.Size - 1;
+            if (db.Scale[right] <= 0f || db.Scale[ahead] <= 0f) continue;
+            Assert.That(Of(turned, right), Is.EqualTo(Of(straight, ahead)).Within(0.01f));
+            Assert.That(Of(turned, ahead), Is.EqualTo(-Of(straight, right)).Within(0.01f));
+        }
     }
 
     [Test]

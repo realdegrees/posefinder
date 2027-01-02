@@ -29,7 +29,8 @@ namespace Posefinder
         /// <summary>Number of frames covered by a small and by a large bounding box.</summary>
         public const int SmallBox = 16, LargeBox = 64;
 
-        /// <summary>Reserved tag of frames the search does not select. It is set by the bake and by annotations. The other 63 tags are available.</summary>
+        /// <summary>Reserved tag of frames the search does not select. It is set by the bake and by annotations. The six tags below it hold the speed group
+        /// of a frame, see <see cref="ClipSpeeds"/>. The other 57 tags are available.</summary>
         public const ulong NoEntry = 1UL << 63;
 
         public Schema Schema { get; }
@@ -83,6 +84,13 @@ namespace Posefinder
             row.Slice(Schema.Size, Schema.Stride - Schema.Size).Clear();
         }
 
+        /// <summary>Cost that is added to the distance of a frame because another clip is preferred, see <see cref="Clip.Preference"/>.</summary>
+        public float AddedCost(int frame)
+        {
+            float root = Schema.HasPreference ? Rows[frame * Schema.Stride + Schema.Size] : 0f;
+            return root * root;
+        }
+
         /// <summary>Difference between two frames in the positions and velocities of the bones, as the sum of squared normalized features.</summary>
         public float PoseDistance(int a, int b)
         {
@@ -97,6 +105,32 @@ namespace Posefinder
                 }
             }
             return sum;
+        }
+
+        /// <summary>Difference between the trajectory of a frame and a character that moves in its facing direction and changes its speed within one second, as the sum of
+        /// squared normalized features. The facing is not compared.</summary>
+        /// <param name="speed">Current speed in metres per second, at the size of the source model.</param>
+        /// <param name="then">Speed after one second.</param>
+        public float PathDistance(int frame, float speed, float then)
+        {
+            float sum = 0f;
+            for (int c = 0; c < Schema.Channels.Count; c++)
+            {
+                if (Schema.Channels[c].Kind != ChannelKind.TrajectoryPosition) continue;
+                float time = Schema.Channels[c].Time, changes = Math.Clamp(time, 0f, 1f);
+                int at = Schema.Offset(c), row = frame * Schema.Stride;
+                float right = -Mean[at] * Scale[at] - Rows[row + at];
+                float ahead = (speed * time + (then - speed) * (0.5f * changes * changes + MathF.Max(0f, time - 1f)) - Mean[at + 1]) * Scale[at + 1] - Rows[row + at + 1];
+                sum += right * right + ahead * ahead;
+            }
+            return sum;
+        }
+
+        /// <summary>Updates the tags of the bounding boxes after <see cref="Tags"/> was changed.</summary>
+        internal void MarkTags()
+        {
+            TagsOf(Tags, SmallBox).CopyTo(SmallTags, 0);
+            TagsOf(Tags, LargeBox).CopyTo(LargeTags, 0);
         }
 
         static ulong[] TagsOf(ulong[] tags, int size)
@@ -142,6 +176,9 @@ namespace Posefinder
         {
             if (clips.Count == 0) throw new ArgumentException("A database needs at least one clip.", nameof(clips));
             int frames = 0;
+            float most = 0f;
+            foreach (Clip clip in clips) most = MathF.Max(most, clip.Preference);
+            if (schema.HasPreference != most > 0f) schema = new Schema(schema.Bones, schema.Channels, most > 0f);
             var ranges = new ClipRange[clips.Count];
             for (int i = 0; i < clips.Count; i++)
             {
@@ -195,6 +232,9 @@ namespace Posefinder
             for (int frame = 0; frame < frames; frame++)
                 for (int i = 0; i < schema.Size; i++)
                     rows[frame * stride + i] = (rows[frame * stride + i] - mean[i]) * scale[i];
+            // All other clips become more expensive instead of the preferred one cheaper. Costs stay positive, and the bounding boxes remain lower bounds.
+            for (int i = 0; i < clips.Count && most > 0f; i++)
+                for (int frame = ranges[i].Start; frame < ranges[i].End; frame++) rows[frame * stride + schema.Size] = MathF.Sqrt(most - clips[i].Preference);
 
             return new Database(schema, ranges, rows, tags, mean, scale);
         }

@@ -15,6 +15,19 @@ namespace Posefinder.Unity
     {
         /// <summary>Condition on the tags of the selectable frames.</summary>
         TagFilter Filter { get; }
+        /// <summary>Velocity the player asks for in world space, in metres per second and without the acceleration to it. Only the debug view uses it. Without a value
+        /// it is estimated from the trajectory.</summary>
+        System.Numerics.Vector3? DesiredVelocity => null;
+    }
+
+    /// <summary>Skeleton of a character whose final pose is computed by the game instead of an Animator. See <see cref="MotionCharacter.Rig"/>.</summary>
+    public interface IPoseRig
+    {
+        /// <summary><see cref="Animator.humanScale"/> of the avatar the pose is applied to.</summary>
+        float HumanScale { get; }
+        /// <summary>Position of a bone in the last rendered pose relative to the transform of the character, in metres and in the rotation of the transform. It is
+        /// read on the main thread during <see cref="MotionGroup.Step"/>, while a module determines the whole pose.</summary>
+        Vector3 PositionOf(HumanBodyBones bone);
     }
 
     /// <summary>Determines what moves the root of the character.</summary>
@@ -44,13 +57,9 @@ namespace Posefinder.Unity
         None = 0,
         /// <summary>See <see cref="MotionCharacter.WarpStride"/>.</summary>
         StrideWarping = 1,
-        /// <summary>See <see cref="MotionCharacter.LockFeet"/>.</summary>
-        FootLocking = 2,
-        /// <summary>Rotation of the pelvis toward the aim direction, see <see cref="MotionPoseLayer.HipTwist"/>.</summary>
-        HipTwist = 4,
     }
 
-    /// <summary>A movement state that disables corrections, for example hovering without foot locking. It is active while the input requests clips with one of its
+    /// <summary>A movement state that disables corrections, for example hovering without stride warping. It is active while the input requests clips with one of its
     /// tags.</summary>
     [Serializable]
     public struct MotionState
@@ -63,8 +72,20 @@ namespace Posefinder.Unity
         public MotionState(string tags, MotionFeature disabled) => (Tags, Disabled) = (tags, disabled);
     }
 
-    /// <summary>Animates a Humanoid by motion matching: selects poses from a <see cref="MotionDatabase"/> and applies them with stride warping and foot
-    /// locking.</summary>
+    /// <summary>When and where a foot is set down, see <see cref="MotionCharacter.FindNextStep"/>.</summary>
+    public struct NextStep
+    {
+        /// <summary>Whether the clip controls the steps.</summary>
+        public bool HasSteps;
+        /// <summary>Whether the foot is on the ground now. <see cref="Time"/> and <see cref="Position"/> are not set in this case.</summary>
+        public bool Stands;
+        /// <summary>Time in seconds until the foot is set down.</summary>
+        public float Time;
+        /// <summary>Predicted position of the ankle at that time in world space, at the height of the rendered root.</summary>
+        public Vector3 Position;
+    }
+
+    /// <summary>Animates a Humanoid by motion matching: selects poses from a <see cref="MotionDatabase"/> and applies them with stride warping.</summary>
     [RequireComponent(typeof(Animator))]
     [AddComponentMenu("Posefinder/Motion Character")]
     public sealed unsafe class MotionCharacter : MonoBehaviour
@@ -77,15 +98,14 @@ namespace Posefinder.Unity
         [SerializeField] MovementMode _movement = MovementMode.Simulation;
         [Tooltip("Offset between the simulated and the rendered root.")]
         [SerializeField] RootOffsetSettings _rootOffset = RootOffsetSettings.Default;
+        [Tooltip("How far the body swings past the root after a stop. 1 is the clip as recorded, 0 stops the body above the root. The feet stay in place.")]
+        [SerializeField, Range(0f, 1f)] float _stopSwing = 1f;
         [Tooltip("Time in seconds in which half of the distance to the position given by the game is covered.")]
         [SerializeField, Min(0.01f)] float _blendHalfLife = 0.2f;
         [SerializeField] MatcherSettings _poseSearch = MatcherSettings.Default;
         [Tooltip("Adapts the length, direction and playback rate of the steps to the velocity of the character.")]
         [SerializeField] bool _warpStride = true;
         [SerializeField] StrideWarpSettings _strideWarping = StrideWarpSettings.Default;
-        [Tooltip("Locks the feet to the ground during contacts, which prevents foot sliding.")]
-        [SerializeField] bool _lockFeet = true;
-        [SerializeField] FootLockSettings _footLocking = FootLockSettings.Default;
         [Tooltip("Movement states that disable corrections, for example hovering or crawling. Other states need no entry.")]
         [SerializeField] List<MotionState> _states = new();
         [Tooltip("Skips the animation of characters that are not visible to any camera. Disable it if the bones are needed regardless, for example for hit detection on a server.")]
@@ -106,7 +126,6 @@ namespace Posefinder.Unity
         /// <summary>Vertical velocity of the simulated root in metres per second.</summary>
         float _climbing;
         RootOffset _offset;
-        float _clipTurn;
         bool _hasLast, _restart = true;
         int _step, _seenCuts;
         Stride _stride = Stride.None;
@@ -143,10 +162,12 @@ namespace Posefinder.Unity
         public MovementMode Movement { get => _movement; set => _movement = value; }
         /// <summary>Limits of the offset between the simulated and the rendered root. Can be changed at any time.</summary>
         public RootOffsetSettings RootOffset { get => _rootOffset; set => _rootOffset = value; }
+        public StrideWarpSettings StrideWarping { get => _strideWarping; set => _strideWarping = value; }
+        /// <summary>How far the body swings past the root after a stop, from 0 to 1. 1 is the clip as recorded, 0 stops the body above the root.</summary>
+        public float StopSwing { get => _stopSwing; set => _stopSwing = Mathf.Clamp01(value); }
         /// <summary>The rendered root in world space. The transform stays at the simulated root.</summary>
         public RootPose RenderedRoot => _body;
         public bool WarpStride { get => _warpStride; set => _warpStride = value; }
-        public bool LockFeet { get => _lockFeet; set => _lockFeet = value; }
         /// <summary>Movement states that disable corrections. The states whose tags are requested by the input are combined.</summary>
         public IReadOnlyList<MotionState> States => _states;
         /// <summary>Replaces the movement states.</summary>
@@ -162,7 +183,7 @@ namespace Posefinder.Unity
         MotionFeature _off;
         ulong[] _stateTags = Array.Empty<ulong>();
         MotionDatabase? _statesOf;
-        internal bool Applies(MotionFeature feature) => (_off & feature) == 0;
+        bool Applies(MotionFeature feature) => (_off & feature) == 0;
 
         void FindState()
         {
@@ -180,6 +201,12 @@ namespace Posefinder.Unity
         public bool CullWhenInvisible { get => _cullWhenInvisible; set => _cullWhenInvisible = value; }
         /// <summary>Number of frames between two pose updates. 1 updates every frame, 2 every second frame. 0 suspends the character.</summary>
         public int PoseInterval { get; set; } = 1;
+        /// <summary>Skips the pose update while it is set, for games that distribute the updates of distant characters themselves. The skipped time is part of the next
+        /// update.</summary>
+        public bool SkipPose { get; set; }
+        /// <summary>Time step of this character in seconds, for games with an own clock, for example in a replay. Without a value the time step of the group is
+        /// used. 0 holds the pose. The motion cannot be played backwards, so a negative value holds it as well.</summary>
+        public float? DeltaTime { get; set; }
         /// <summary>Has to be called after renderers were added or removed at runtime. They are used by <see cref="CullWhenInvisible"/>.</summary>
         public void RefreshRenderers() => _meshes = null;
         public MatcherSettings PoseSearch
@@ -193,12 +220,48 @@ namespace Posefinder.Unity
         }
         public Stride Stride => _stride;
         public FootState Feet => _state.IsCreated ? _state[0].Feet : default;
-        /// <summary>Distance in metres by which the pelvis is currently lowered to reach the locked feet.</summary>
-        public float PelvisOffset => _state.IsCreated ? _state[0].Lowered : 0f;
+        /// <summary>Predicts when and where a foot is set down in the current clip. False if the clip does not control the steps, as in a jump or on a path, or if the foot is
+        /// not set down in time.</summary>
+        /// <param name="foot">0 for the left foot, 1 for the right.</param>
+        /// <param name="within">Time in seconds that is searched.</param>
+        /// <param name="step">Its <see cref="NextStep.Stands"/> is also valid if the method returns false because of the time.</param>
+        public bool FindNextStep(int foot, float within, out NextStep step)
+        {
+            step = default;
+            if (Matcher is not { Clip: >= 0 } matcher || _shown == null || _gameLegs || _path != null || ClipRate != null) return false;
+            float time = matcher.ContactChange(foot, within, Mathf.Max(_stride.Playback, 0.01f), out step.Stands, out int frame);
+            step.HasSteps = true;
+            if (step.Stands || time < 0f) return step.Stands;
+            PoseView poses = _shown.Poses;
+            int at = PoseLayout.Feet + foot * 3;
+            var centre = new System.Numerics.Vector3(poses[frame, PoseLayout.BodyPosition], 0f, poses[frame, PoseLayout.BodyPosition + 2]);
+            System.Numerics.Vector3 local = _stride.Apply(new System.Numerics.Vector3(poses[frame, at], poses[frame, at + 1], poses[frame, at + 2]), centre,
+                matcher.Data.Velocity(frame, matcher.ClipRange) * matcher.Scale);
+            Vector3 went = RootVelocity * time;
+            step.Time = time;
+            step.Position = _body.ToWorldPoint(local * _size).ToUnity() + new Vector3(went.x, 0f, went.z);
+            return true;
+        }
+        /// <summary>The pose for jobs of the game. See <see cref="PoseAccess"/>.</summary>
+        public PoseAccess PoseAccess => _state.IsCreated ? new PoseAccess { State = State } : default;
         /// <summary>Whether a clip selected by the game is playing, see <see cref="Play"/>.</summary>
         public bool IsPlaying => _path != null;
         /// <summary>The graph of this character. A <see cref="MotionModule"/> inserts playables into it.</summary>
         public PlayableGraph Graph => _graph;
+        /// <summary>Replaces the Animator: no graph is created, and the game evaluates every step itself with <see cref="PoseAccess"/> and applies the pose. Modules
+        /// are updated, but <see cref="MotionModule.OnAttach"/> is not called and torso offsets are not applied. Some modules require the Animator, see <see
+        /// cref="MotionModule.RequiresAnimator"/>.
+        /// Has to be set before the database, or while the component is disabled.</summary>
+        public IPoseRig? Rig
+        {
+            get => _rig;
+            set
+            {
+                if (_state.IsCreated && value != _rig) throw new InvalidOperationException($"The rig of {name} can only be changed while the component is disabled.");
+                _rig = value;
+            }
+        }
+        IPoseRig? _rig;
         /// <summary>Yaw of the pelvis relative to the simulated root in radians, for example in the stance of an archer. The search selects clips that move in this
         /// orientation. Only used in <see cref="MovementMode.Simulation"/>.</summary>
         public float HipYaw { get; set; }
@@ -206,6 +269,11 @@ namespace Posefinder.Unity
         public float HipYawTarget { get; set; }
         /// <summary>Time in seconds in which half of the rotation to the target is covered.</summary>
         public float HipYawHalfLife { get; set; } = 0.12f;
+        /// <summary>Predicted rotation of the pelvis in world space after a time in seconds, for a pelvis that does not rotate with the character. It replaces <see
+        /// cref="HipYawTarget"/> while it is set.</summary>
+        public Func<float, float>? HipYawPrediction { get; set; }
+        /// <summary>Rotation of the current clip in the next step in radians.</summary>
+        public float ClipTurn(float dt) => Matcher?.TurnIn(dt, ClipRate ?? _stride.Playback) ?? 0f;
         /// <summary>Reduces the root offset. 0 applies the limits of <see cref="RootOffset"/>, 1 renders the character at the simulated root.</summary>
         public float RootLock { get; set; }
         /// <summary>Invoked with the name of an event when the current clip passes it.</summary>
@@ -216,20 +284,11 @@ namespace Posefinder.Unity
 
         readonly TurnedWay _turned = new();
 
-        /// <summary>The pose layer of this character, if there is one.</summary>
-        internal MotionPoseLayer? PoseLayer;
-        /// <summary>A layered clip controls the lower body. No searches are executed meanwhile. Afterwards the search continues from the rendered pose.</summary>
-        internal bool GameLegs;
-        /// <summary>Set while the character is in the air: the rendered root follows the simulated root without warping, feet are not locked, and the clip is played
-        /// at <see cref="AirborneRate"/>.</summary>
-        internal bool Airborne;
-        internal float AirborneRate = 1f;
-        /// <summary>Tags of clips that are only played by a module and not selected by the pose search.</summary>
+        /// <summary>What the modules have determined together in this step, see the properties of the same name in <see cref="MotionModule"/>.</summary>
+        internal float? ClipRate;
         internal ulong ReservedTags;
-        /// <summary>Weights of the foot targets of the pose search, left and right.</summary>
-        internal Vector2 FeetShare = Vector2.one;
-        /// <summary>Weight of the periodic vertical movement of the body.</summary>
-        internal float Bob = 1f;
+        Vector2 _feetWeight = Vector2.one;
+        float _bobWeight = 1f, _stepScale = 1f;
         internal DrawnState* State => (DrawnState*)_state.GetUnsafePtr();
         /// <summary>Velocity of the simulated root in the last step, in world space.</summary>
         public Vector3 RootVelocity => _root.ToWorldDirection(new System.Numerics.Vector3(_rootSpeed.X, _climbing, _rootSpeed.Y)).ToUnity();
@@ -241,14 +300,16 @@ namespace Posefinder.Unity
         internal RootPose PathAt(float time)
             => _path!.At(Mathf.Min(Matcher!.Frame + time * Matcher.ClipRange.FrameRate, Matcher.HeldUntil) - _pathStart);
         /// <summary>Yaw of the rendered pelvis relative to its target in radians.</summary>
-        internal float PelvisTurn => _state.IsCreated && !_gameLegs ? _state[0].PelvisTurn * Mathf.Deg2Rad : 0f;
+        public float PelvisTurn => _state.IsCreated && !_gameLegs ? _state[0].PelvisTurn * Mathf.Deg2Rad : 0f;
 
-        /// <summary>World yaw of the pelvis in the last rendered frame in radians.</summary>
-        internal float DrawnHips => RestPose.Angles(_hips.rotation * _hipsStraight).x * Mathf.Deg2Rad;
+        /// <summary>World yaw of the pelvis in the last rendered frame in radians. Requires the Animator.</summary>
+        public float PelvisYaw => RestPose.Angles(_hips.rotation * _hipsStraight).x * Mathf.Deg2Rad;
 
         Transform _hips = null!;
         Quaternion _hipsStraight;
         bool _gameLegs;
+        /// <summary>Share of the whole pose a module determines in this step.</summary>
+        float _taken;
         System.Numerics.Vector3[] _boneNow = Array.Empty<System.Numerics.Vector3>(), _boneSpeed = Array.Empty<System.Numerics.Vector3>();
         bool _hasBones;
 
@@ -290,17 +351,19 @@ namespace Posefinder.Unity
         /// <summary>Switches to another database. The current pose is blended.</summary>
         public void SetDatabase(MotionDatabase database)
         {
-            if (!_animator.isHuman) throw new InvalidOperationException($"{name} requires a Humanoid avatar.");
-            if (_graph.IsValid() && database.PoseWidth != _pose.Length)
+            if (_rig == null && !_animator.isHuman) throw new InvalidOperationException($"{name} requires a Humanoid avatar.");
+            if (_state.IsCreated && database.PoseWidth != _pose.Length)
                 throw new InvalidOperationException($"{database.name} was baked with an incompatible version of this package. Bake it again.");
-            _shown = database;
+            // Kept for the next time the component is enabled.
+            _database = _shown = database;
             if (Matcher == null) Matcher = new Matcher(database.Data) { Settings = _poseSearch, Phase = _phase };
             else Matcher.Use(database.Data);
-            _human = _animator.humanScale;
+            _human = _rig?.HumanScale ?? _animator.humanScale;
             Measure();
             Matcher.Scale = _size / database.HumanScale;
-            if (!_graph.IsValid()) Build(database);
-            _searched = Array.ConvertAll(ToArray(database.Data.Database.Schema.Bones), bone => _animator.GetBoneTransform(Enum.Parse<HumanBodyBones>(bone)));
+            if (!_state.IsCreated) Build(database);
+            _schemaBones = Array.ConvertAll(ToArray(database.Data.Database.Schema.Bones), Enum.Parse<HumanBodyBones>);
+            _searched = _rig != null ? Array.Empty<Transform>() : Array.ConvertAll(_schemaBones, _animator.GetBoneTransform);
         }
 
         static string[] ToArray(IReadOnlyList<string> from)
@@ -312,6 +375,7 @@ namespace Posefinder.Unity
 
         /// <summary>The bones of the schema.</summary>
         Transform[] _searched = Array.Empty<Transform>();
+        HumanBodyBones[] _schemaBones = Array.Empty<HumanBodyBones>();
 
         /// <summary>Determines the size of the character from the avatar and the scale of the transform.</summary>
         void Measure() => _size = _human * transform.lossyScale.y;
@@ -319,18 +383,25 @@ namespace Posefinder.Unity
         /// <summary>Determines whether the character is updated in this frame, and whether a pose is applied.</summary>
         bool Due(ref float dt)
         {
+            dt = DeltaTime ?? dt;
+            if (dt <= 0f)
+            {
+                // After a teleport the pose has to be selected again.
+                if (_gameLegs || _step > 0 && !_restart) return false;
+                dt = 1e-3f;
+            }
             _waited += dt;
             // Clips that move the transform have to advance regardless of the visibility.
             bool seen = !_cullWhenInvisible || AlwaysSeen || _movement != MovementMode.Simulation || _path != null || _step < 2 || Seen();
             bool rests = PoseInterval <= 0 || !seen && EventTriggered == null;
-            _poses = !rests && seen && (PoseInterval == 1 || _turn++ % PoseInterval == 0);
+            _poses = !rests && seen && !SkipPose && (PoseInterval == 1 || _turn++ % PoseInterval == 0);
             if (_poses != _posing)
             {
                 _posing = _poses;
                 // In manual mode the bones keep their last pose.
-                _graph.SetTimeUpdateMode(_poses ? DirectorUpdateMode.GameTime : DirectorUpdateMode.Manual);
+                if (_graph.IsValid()) _graph.SetTimeUpdateMode(_poses ? DirectorUpdateMode.GameTime : DirectorUpdateMode.Manual);
                 // A graph in manual mode is no longer scheduled. Changing the mode back does not schedule it again.
-                if (_poses)
+                if (_poses && _graph.IsValid())
                 {
                     _graph.Stop();
                     _graph.Play();
@@ -348,7 +419,7 @@ namespace Posefinder.Unity
                 NotifyTeleport();
                 _rested = false;
             }
-            else dt = Mathf.Min(_waited, 0.25f);
+            else dt = _waited;
             _waited = 0f;
             if (_poses && _unposed)
             {
@@ -369,25 +440,22 @@ namespace Posefinder.Unity
 
         void Build(MotionDatabase database)
         {
-            var handles = new MuscleHandle[MuscleHandle.muscleHandleCount];
-            MuscleHandle.GetMuscleHandles(handles);
-            if (database.PoseWidth != PoseLayout.Joints + handles.Length)
+            foreach (MotionModule module in _modules) Check(module);
+            if (database.PoseWidth != PoseLayout.Joints + PoseAccess.MuscleCount)
                 throw new InvalidOperationException($"{database.name} was baked with an incompatible version of this package. Bake it again.");
-            _muscles = new NativeArray<MuscleHandle>(handles, Allocator.Persistent);
             _pose = new NativeArray<float>(database.PoseWidth, Allocator.Persistent);
             _state = new NativeArray<DrawnState>(1, Allocator.Persistent);
             _blendMemory = new NativeArray<float>(PoseBlend.Memory(database.PoseWidth), Allocator.Persistent);
-            _state[0] = new DrawnState { Pose = (float*)_pose.GetUnsafePtr(), Blend = new PoseBlend((float*)_blendMemory.GetUnsafePtr(), database.PoseWidth) };
+            _state[0] = new DrawnState { Pose = (float*)_pose.GetUnsafePtr(), Blend = new PoseBlend((float*)_blendMemory.GetUnsafePtr(), database.PoseWidth), Legs = LegRig.Of(_animator) };
+            if (_rig != null) return;
 
+            var handles = new MuscleHandle[MuscleHandle.muscleHandleCount];
+            MuscleHandle.GetMuscleHandles(handles);
+            _muscles = new NativeArray<MuscleHandle>(handles, Allocator.Persistent);
             _graph = PlayableGraph.Create($"Motion matching of {name}");
             _graph.SetTimeUpdateMode(DirectorUpdateMode.GameTime);
             _playable = AnimationScriptPlayable.Create(_graph, new MotionPoseJob { Muscles = _muscles, Memory = State });
-            _feetPlayable = AnimationScriptPlayable.Create(_graph, new MotionFeetJob
-            {
-                Memory = State, Pelvis = Bind(HumanBodyBones.Hips), Leg = LegLength(), Spine = SpineHandles.Of(_animator),
-                Left = Leg(HumanBodyBones.LeftUpperLeg, HumanBodyBones.LeftLowerLeg, HumanBodyBones.LeftFoot),
-                Right = Leg(HumanBodyBones.RightUpperLeg, HumanBodyBones.RightLowerLeg, HumanBodyBones.RightFoot),
-            }, 1);
+            _feetPlayable = AnimationScriptPlayable.Create(_graph, new MotionFeetJob { Memory = State, Legs = LegHandles.Of(_animator), Spine = SpineHandles.Of(_animator) }, 1);
             AnimationPlayableOutput.Create(_graph, "Pose", _animator);
             _animator.applyRootMotion = false;
             _hips = _animator.GetBoneTransform(HumanBodyBones.Hips);
@@ -400,22 +468,36 @@ namespace Posefinder.Unity
         // --- Modules ---
 
         readonly List<MotionModule> _modules = new();
-        readonly List<Playable> _chain = new();
+        /// <summary>The connected parts: the playable that receives the pose of the previous part, its input, and the playable with the resulting pose.</summary>
+        readonly List<(Playable Entry, int Input, Playable Playable)> _chain = new();
 
         /// <summary>The enabled modules in execution order.</summary>
         public IReadOnlyList<MotionModule> Modules => _modules;
+        /// <summary>The first enabled module of a type, or null. Modules find each other with it.</summary>
+        public T? Module<T>() where T : MotionModule
+        {
+            foreach (MotionModule module in _modules) if (module is T found) return found;
+            return null;
+        }
         /// <summary>Additional rotation of the torso, set by the game. The offsets of the modules are added to it.</summary>
         public TorsoOffset TorsoOffset { get; set; }
 
         internal void Add(MotionModule module)
         {
             if (_modules.Contains(module)) return;
+            if (_state.IsCreated) Check(module);
             int at = _modules.Count;
             while (at > 0 && _modules[at - 1].Order > module.Order) at--;
             _modules.Insert(at, module);
             if (!_graph.IsValid()) return;
             Attach(module);
             Link();
+        }
+
+        void Check(MotionModule module)
+        {
+            if (_rig != null && module.RequiresAnimator)
+                throw new InvalidOperationException($"The {module.GetType().Name} of {name} requires an Animator, so it cannot be used with a rig.");
         }
 
         internal void Remove(MotionModule module)
@@ -444,50 +526,42 @@ namespace Posefinder.Unity
         {
             if (_graph.IsValid())
             {
-                if (module.Playables.BeforeFootLocking.IsValid()) _graph.DestroySubgraph(module.Playables.BeforeFootLocking);
-                if (module.Playables.AfterFootLocking.IsValid()) _graph.DestroySubgraph(module.Playables.AfterFootLocking);
+                if (module.Playables.BeforeFeet.IsValid()) _graph.DestroySubgraph(module.Playables.BeforeFeet);
+                if (module.Playables.AfterFeet.IsValid()) _graph.DestroySubgraph(module.Playables.AfterFeet);
             }
             module.Playables = default;
             module.IsAttached = false;
             module.OnDetach();
         }
 
-        /// <summary>Connects pose, modules, foot locking and output.</summary>
+        /// <summary>Connects pose, modules, foot targets and output.</summary>
         void Link()
         {
             Unlink();
-            _chain.Add(_playable);
-            foreach (MotionModule module in _modules) Append(module.Playables.BeforeFootLocking);
-            Append(_feetPlayable);
-            foreach (MotionModule module in _modules) Append(module.Playables.AfterFootLocking);
-            _graph.GetOutputByType<AnimationPlayableOutput>(0).SetSourcePlayable(_chain[^1]);
+            _chain.Add((_playable, 0, _playable));
+            foreach (MotionModule module in _modules) Append(module.Playables.BeforeFeet, module.Playables);
+            Append(_feetPlayable, default);
+            foreach (MotionModule module in _modules) Append(module.Playables.AfterFeet, module.Playables);
+            _graph.GetOutputByType<AnimationPlayableOutput>(0).SetSourcePlayable(_chain[^1].Playable);
         }
 
-        void Append(Playable next)
+        void Append(Playable next, in ModulePlayables of)
         {
             if (!next.IsValid()) return;
-            int input = next.GetInputCount() - 1;
-            _graph.Connect(_chain[^1], 0, next, input);
-            next.SetInputWeight(input, 1f);
-            _chain.Add(next);
+            Playable entry = of.Entry.IsValid() ? of.Entry : next;
+            int input = of.PoseInput ?? entry.GetInputCount() - 1;
+            _graph.Connect(_chain[^1].Playable, 0, entry, input);
+            entry.SetInputWeight(input, 1f);
+            _chain.Add((entry, input, next));
         }
 
         void Unlink()
         {
-            for (int i = 1; i < _chain.Count; i++) _graph.Disconnect(_chain[i], _chain[i].GetInputCount() - 1);
+            for (int i = 1; i < _chain.Count; i++) _graph.Disconnect(_chain[i].Entry, _chain[i].Input);
             _chain.Clear();
         }
 
-        TransformStreamHandle Bind(HumanBodyBones bone) => _animator.BindStreamTransform(_animator.GetBoneTransform(bone));
-
-        float LegLength()
-        {
-            Vector3 knee = _animator.GetBoneTransform(HumanBodyBones.LeftLowerLeg).position;
-            return Vector3.Distance(_animator.GetBoneTransform(HumanBodyBones.LeftUpperLeg).position, knee)
-                + Vector3.Distance(knee, _animator.GetBoneTransform(HumanBodyBones.LeftFoot).position);
-        }
-
-        /// <summary>Has to be called after the character was moved discontinuously. Resets blending, trajectory history and foot locks.</summary>
+        /// <summary>Has to be called after the character was moved discontinuously. Resets blending and trajectory history.</summary>
         public void NotifyTeleport()
         {
             Matcher?.NotifyTeleport();
@@ -530,6 +604,7 @@ namespace Posefinder.Unity
             (_input as TransformInput)?.Look(dt);
             FindState();
             foreach (MotionModule module in _modules) module.BeforeSearch(dt);
+            Collect();
             See(dt);
             RootPose stands = transform.ToRootPose();
             bool turns = _movement == MovementMode.Simulation && _path == null;
@@ -538,38 +613,43 @@ namespace Posefinder.Unity
             _turned.Ease = Mathf.Max(HipYawHalfLife, 1e-3f);
             _turned.Way = _input;
             _root = _body = new RootPose(stands.Position, stands.Yaw + _turned.Yaw);
+            (_turned.Turns, _turned.From) = (turns ? HipYawPrediction : null, _root.Yaw);
             System.Numerics.Vector3 went = _hasLast && dt > 0f ? _last.ToLocalDirection(_root.Position - _rootBefore.Position) / dt : default;
             _rootSpeed = new System.Numerics.Vector2(went.X, went.Z);
             _climbing = went.Y;
             // During a path the character rotates with its clip, so an existing yaw offset is reduced gradually.
             float free = _path == null ? 1f - Mathf.Clamp01(RootLock) : 1f;
-            var trail = new RootOffsetSettings(_rootOffset.HalfLife, _rootOffset.MaxTranslation * free, _rootOffset.MaxRotation * free, _rootOffset.MaxHeight);
+            RootOffsetSettings trail = _rootOffset;
+            (trail.MaxTranslation, trail.MaxRotation) = (trail.MaxTranslation * free, trail.MaxRotation * free);
+            var moved = new RootPose(new System.Numerics.Vector3(_rootSpeed.X, 0f, _rootSpeed.Y) * dt, 0f);
             if (_gameLegs)
             {
-                _offset.Reset();
+                // The next clip takes over from a root that moves
+                _offset.Follow(_root, moved, dt);
                 _lift = 0f;
                 _events.Clear();
                 return;
             }
             int clipBefore = Matcher!.Clip;
+            Matcher.AdaptsSteps = _warpStride && Applies(MotionFeature.StrideWarping) && ClipRate == null;
             float frameBefore = Matcher.Frame;
             _events.Clear();
-            _clipTurn = 0f;
-            Matcher.Advance(dt, _path == null ? Airborne ? AirborneRate : _stride.Playback : _pace == PathTiming.Simulation ? Pace(_path, dt) : _path.Rate(Matcher.Frame - _pathStart), _events);
+            float playback = _path == null ? ClipRate ?? _stride.Playback : _pace == PathTiming.Simulation ? Pace(_path, dt) : _path.Rate(Matcher.Frame - _pathStart);
+            float full = _path == null ? 0f : frameBefore + playback * dt * Matcher.ClipRange.FrameRate;
+            Matcher.Advance(dt, playback, _events);
             if (_path != null)
             {
                 RootPose way = _path.At(Matcher.Frame - _pathStart);
                 // On a path the rendered root follows the clip. Only the existing offset is reduced.
                 _body = _offset.Step(way, _path.At(frameBefore - _pathStart).To(way), dt, trail);
-                if (_pace == PathTiming.Clip) Place(_root = way);
+                if (_pace == PathTiming.Clip) Place(_root = Matcher.IsHeld ? way : _path.Beyond(Matcher.Frame - _pathStart, full - Matcher.Frame));
                 _lift = Mathf.Clamp(way.Position.Y - _root.Position.Y, -_rootOffset.MaxHeight, _rootOffset.MaxHeight);
                 _body = new RootPose(new System.Numerics.Vector3(_body.Position.X, _root.Position.Y + _lift, _body.Position.Z), _body.Yaw);
                 if (!Matcher.IsHeld) _path = null;
             }
             else if (_movement == MovementMode.Simulation)
             {
-                _body = _offset.Step(_root, Airborne ? new RootPose(new System.Numerics.Vector3(_rootSpeed.X, 0f, _rootSpeed.Y) * dt, 0f)
-                    : clipBefore >= 0 && clipBefore == Matcher.Clip ? ClipStep(frameBefore, Led()) : default, dt, trail);
+                _body = _offset.Step(_root, ClipRate == null && clipBefore >= 0 && clipBefore == Matcher.Clip ? ClipStep(frameBefore, Led()) : moved, dt, trail, Stop(frameBefore, clipBefore));
                 _lift = Mathf.Abs(_lift) < 1e-4f ? 0f : _lift * Mathf.Exp(-dt / 0.06f);
                 _body = new RootPose(_body.Position + new System.Numerics.Vector3(0f, _lift, 0f), _body.Yaw);
             }
@@ -583,18 +663,36 @@ namespace Posefinder.Unity
             foreach (int id in _events) EventTriggered?.Invoke(_shown!.EventNames[id]);
             TagFilter filter = _input.Filter;
             filter.None |= ReservedTags;
+            Matcher.RootVelocity = _path == null && _movement != MovementMode.RootMotion ? _rootSpeed : default;
             batch.Ask(Matcher, _shown!, _body, _turned, filter);
+        }
+
+        /// <summary>Combines what the modules ask for.</summary>
+        void Collect()
+        {
+            (_taken, _bobWeight, _feetWeight, _stepScale, ClipRate, ReservedTags) = (0f, 1f, Vector2.one, 1f, null, 0);
+            foreach (MotionModule module in _modules)
+            {
+                _taken = Mathf.Max(_taken, module.PoseWeight);
+                _bobWeight *= module.BobWeight;
+                _feetWeight *= module.FeetWeight;
+                _stepScale *= Mathf.Clamp(module.StepScale, 0.3f, 3f);
+                ClipRate ??= module.ClipRate;
+                ReservedTags |= module.ReservedTags;
+            }
         }
 
         /// <summary>Trajectory with the yaw of the pelvis instead of the yaw of the root.</summary>
         sealed class TurnedWay : ITrajectory
         {
             public ITrajectory Way = null!;
-            public float Yaw, Goal, Ease;
+            public float Yaw, Goal, Ease, From;
+            public Func<float, float>? Turns;
 
             public RootPose At(float time)
             {
                 RootPose at = Way.At(time);
+                if (Turns != null) return new RootPose(at.Position, From + Turns(time));
                 return new RootPose(at.Position, at.Yaw + Mathf.Lerp(Goal, Yaw, Mathf.Exp(-0.6931472f * time / Ease)));
             }
         }
@@ -610,9 +708,31 @@ namespace Posefinder.Unity
         Stride Led()
         {
             System.Numerics.Vector2 clip = Matcher!.Data.Velocity(Matcher.NearestFrame, Matcher.ClipRange) * Matcher.Scale;
-            Stride wanted = _warpStride && Applies(MotionFeature.StrideWarping) ? Stride.Fit(clip, _rootSpeed, _strideWarping) : Stride.None;
+            Stride wanted = _warpStride && Applies(MotionFeature.StrideWarping) ? Stride.Fit(clip, _rootSpeed, _strideWarping, Matcher.Pace).Scaled(_stepScale) : Stride.None;
             // The playback rate is adapted to the rendered root. The stride scale compensates for the difference.
             return wanted.At(_stride.Playback);
+        }
+
+        /// <summary>The rest of the played clip if it ends in a stand and the simulated root is about to stand as well.</summary>
+        StopWay Stop(float frameBefore, int clipBefore)
+        {
+            const float Soon = 1f, Before = 0.9f, Stands = 0.1f;
+            if (_rootOffset.AfterStop != StopOffset.Settle || ClipRate != null || clipBefore < 0 || clipBefore != Matcher!.Clip || Matcher.ClipRange.Loops) return default;
+            ClipRange clip = Matcher.ClipRange;
+            if (Matcher.Data.Velocity(clip.End - 1, clip).Length() > Stands) return default;
+            System.Numerics.Vector3 goal = _input!.At(Soon).Position, still = goal - _input.At(Before).Position;
+            still.Y = 0f;
+            if (still.Length() > Stands * (Soon - Before)) return default;
+            RootPose[] root = Matcher.Data.Root;
+            RootPose from = Between(root, clip, frameBefore);
+            float length = 0f;
+            System.Numerics.Vector3 last = from.Position;
+            for (int i = Mathf.Min((int)frameBefore + 1, clip.End - 1); i < clip.End; i++)
+            {
+                length += System.Numerics.Vector3.Distance(last, root[i].Position);
+                last = root[i].Position;
+            }
+            return new StopWay(goal, from.To(root[clip.End - 1]).Position * Matcher.Scale, length * Matcher.Scale);
         }
 
         /// <summary>Movement of the clip since <paramref name="frameBefore"/>, scaled to the character and warped.</summary>
@@ -623,7 +743,6 @@ namespace Posefinder.Unity
             RootPose from = Between(root, clip, frameBefore), to = Between(root, clip, Matcher.Frame);
             RootPose step = Matcher.Frame >= frameBefore ? from.To(to)
                 : from.To(root[clip.End - 1]).Then(root[clip.Start].To(to));
-            _clipTurn = step.Yaw;
             float s = Mathf.Sin(stride.Turn), c = Mathf.Cos(stride.Turn), size = Matcher.Scale * stride.Length;
             return new RootPose(new System.Numerics.Vector3((step.Position.X * c + step.Position.Z * s) * size, 0f, (step.Position.Z * c - step.Position.X * s) * size), step.Yaw);
         }
@@ -641,16 +760,11 @@ namespace Posefinder.Unity
             Place(_body);
         }
 
-        LegHandles Leg(HumanBodyBones thigh, HumanBodyBones shin, HumanBodyBones foot) => new LegHandles
-        {
-            Hip = Bind(thigh), Knee = Bind(shin), Ankle = Bind(foot),
-            Hinge = Quaternion.Inverse(RestPose.Of(_animator, _animator.GetBoneTransform(thigh))) * Vector3.right,
-        };
-
-        /// <summary>Records the movement of the leg bones while a layered clip controls the lower body. The search continues from this state.</summary>
+        /// <summary>Records the movement of the leg bones while a module controls the lower body. The search continues from this state.</summary>
         void See(float dt)
         {
-            if (!GameLegs && !_gameLegs) return;
+            bool taken = _taken >= 1f;
+            if (!taken && !_gameLegs) return;
             IReadOnlyList<string> bones = Matcher!.Data.Database.Schema.Bones;
             if (!_gameLegs)
             {
@@ -664,17 +778,18 @@ namespace Posefinder.Unity
                 Array.Clear(_boneSpeed, 0, _boneSpeed.Length);
                 return;
             }
-            // The transforms still contain the pose of the last frame.
-            for (int i = 0; i < _searched.Length; i++)
+            // The bones still have the pose of the last frame, but have already moved with the transform.
+            transform.GetPositionAndRotation(out Vector3 stands, out Quaternion faces);
+            for (int i = 0; i < _schemaBones.Length; i++)
             {
-                System.Numerics.Vector3 at = _searched[i].position.ToNumerics();
+                System.Numerics.Vector3 at = (_rig != null ? stands + faces * _rig.PositionOf(_schemaBones[i]) : _searched[i].position).ToNumerics();
                 if (_hasBones && dt > 0f) _boneSpeed[i] = (at - _boneNow[i]) / dt;
                 _boneNow[i] = at;
             }
             _hasBones = true;
-            if (GameLegs) return;
+            if (taken) return;
             _gameLegs = false;
-            var body = new RootPose(_last.Position, transform.ToRootPose().Yaw + HipYaw);
+            var body = new RootPose(stands.ToNumerics(), transform.ToRootPose().Yaw + HipYaw);
             for (int i = 0; i < _boneNow.Length; i++)
             {
                 _boneNow[i] = body.ToLocalPoint(_boneNow[i]);
@@ -718,7 +833,7 @@ namespace Posefinder.Unity
             }
             now.DeltaTime = dt;
             now.Size = _size;
-            now.FeetShare = _gameLegs ? Vector2.zero : FeetShare;
+            now.FeetShare = _gameLegs ? Vector2.zero : _feetWeight * (1f - Mathf.Clamp01(_taken));
             if (_gameLegs || Matcher.Clip < 0)
             {
                 _last = _body;
@@ -728,15 +843,16 @@ namespace Posefinder.Unity
             }
             int frame = Matcher.NearestFrame;
             System.Numerics.Vector2 clip = Matcher.Data.Velocity(frame, Matcher.ClipRange) * Matcher.Scale;
-            System.Numerics.Vector2 speed = default;
+            System.Numerics.Vector2 speed = default, velocity = default;
             if (_hasLast && dt > 0f)
             {
-                System.Numerics.Vector3 moved = _body.ToLocalDirection(_body.Position - _last.Position) / dt;
+                System.Numerics.Vector3 went = (_body.Position - _last.Position) / dt, moved = _body.ToLocalDirection(went);
+                velocity = new System.Numerics.Vector2(went.X, went.Z);
                 speed = new System.Numerics.Vector2(moved.X, moved.Z);
             }
             bool cut = Matcher.Cuts != _seenCuts;
             _seenCuts = Matcher.Cuts;
-            Stride fitted = _warpStride && Applies(MotionFeature.StrideWarping) && !Airborne && _path == null && _movement != MovementMode.RootMotion ? Stride.Fit(clip, speed, _strideWarping) : Stride.None;
+            Stride fitted = _warpStride && Applies(MotionFeature.StrideWarping) && ClipRate == null && _path == null && _movement != MovementMode.RootMotion ? Stride.Fit(clip, speed, _strideWarping, Matcher.Pace).Scaled(_stepScale) : Stride.None;
             _stride = _stride.Ease(fitted, cut ? 1f : 1f - Mathf.Exp(-dt / 0.06f));
 
             if (_poses)
@@ -748,14 +864,13 @@ namespace Posefinder.Unity
                 now.Blend = _poseSearch.BlendTime;
                 now.Restart = _restart;
                 now.Body = _body;
-                now.Turned = _hasLast ? MathF.IEEERemainder(_body.Yaw - _last.Yaw, 2f * MathF.PI) - _clipTurn : 0f;
                 now.Offset = new RootPose(_root.Position, _root.Yaw - _turned.Yaw).To(_body);
+                now.BodyVelocity = velocity;
+                now.StopSwing = ClipRate != null || _path != null ? 1f : _stopSwing;
                 now.Stride = _stride;
                 now.ClipVelocity = clip;
                 now.Contacts = Matcher.Data.Contacts[frame];
-                now.LockFeet = _lockFeet && Applies(MotionFeature.FootLocking) && !Airborne;
-                now.FootLock = _footLocking;
-                now.Bob = Bob;
+                now.Bob = _bobWeight;
                 _restart = false;
             }
             _last = _body;

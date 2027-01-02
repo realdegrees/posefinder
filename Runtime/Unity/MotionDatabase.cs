@@ -41,6 +41,7 @@ namespace Posefinder.Unity
         [SerializeField, HideInInspector] ulong[] _tags = Array.Empty<ulong>();
         [SerializeField, HideInInspector] float[] _mean = Array.Empty<float>();
         [SerializeField, HideInInspector] float[] _scale = Array.Empty<float>();
+        [SerializeField, HideInInspector] bool _hasPreference;
         [SerializeField, HideInInspector] int _poseWidth;
         [SerializeField, HideInInspector] ushort[] _poses = Array.Empty<ushort>();
         [SerializeField, HideInInspector] float[] _poseMin = Array.Empty<float>();
@@ -141,6 +142,7 @@ namespace Posefinder.Unity
                 ClipRange c = db.Clips[i];
                 _clips[i] = new BakedClip { name = c.Name, frameRate = c.FrameRate, loops = c.Loops, start = c.Start, end = c.End };
             }
+            _hasPreference = db.Schema.HasPreference;
             _rows = db.Rows;
             _tags = db.Tags;
             _mean = db.Mean;
@@ -194,7 +196,7 @@ namespace Posefinder.Unity
             var clips = new ClipRange[_clips.Length];
             for (int i = 0; i < clips.Length; i++)
                 clips[i] = new ClipRange(_clips[i].name, _clips[i].frameRate, _clips[i].loops, _clips[i].start, _clips[i].end);
-            var db = new Database(new Schema(_bones, channels), clips, _rows, _tags, _mean, _scale);
+            var db = new Database(new Schema(_bones, channels, _hasPreference), clips, _rows, _tags, _mean, _scale);
             var root = new RootPose[db.FrameCount];
             for (int i = 0; i < root.Length; i++)
                 root[i] = new RootPose(new System.Numerics.Vector3(_root[i * 4], _root[i * 4 + 1], _root[i * 4 + 2]), _root[i * 4 + 3]);

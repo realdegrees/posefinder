@@ -31,9 +31,14 @@ namespace Posefinder.Editor
             Slider(offset.FindPropertyRelative("MaxRotation"), "Max Rotation", "Maximum angle between the simulated and the rendered root.", 0f, 120f, "°");
             Slider(offset.FindPropertyRelative("MaxHeight"), "Max Height", "Maximum vertical distance between the simulated and the rendered root during a traversal clip.", 0f, 1f, "m");
 
+            EditorGUILayout.PropertyField(offset.FindPropertyRelative("AfterStop"), new GUIContent("After a Stop", "Settle: the last steps of a stop end at the simulated root. Keep: the rendered root may overshoot and keeps the offset until the next movement."));
+            EditorGUILayout.PropertyField(offset.FindPropertyRelative("UnlimitedCorrection"), new GUIContent("Unlimited Correction", "Corrects the offset as fast as the half-life requires. Otherwise it is corrected at most at half the speed of the clip or the simulated root, so that planted feet do not slide."));
+            Slider(Of("_stopSwing"), "Stop Swing", Of("_stopSwing").tooltip, 0f, 1f, "");
+
             Header("Feet");
-            EditorGUILayout.PropertyField(Of("_lockFeet"), new GUIContent("Foot Locking", Of("_lockFeet").tooltip));
             EditorGUILayout.PropertyField(Of("_warpStride"), new GUIContent("Stride Warping", Of("_warpStride").tooltip));
+
+            Speeds(character);
 
             EditorGUILayout.Space();
             (_list ??= States()).DoLayoutList();
@@ -48,6 +53,34 @@ namespace Posefinder.Editor
             if (search.isExpanded) Advanced(search);
             serializedObject.ApplyModifiedProperties();
             if (Application.isPlaying && character.Matcher is { Clip: >= 0 }) Playing(character);
+        }
+
+        bool _speedsShown = true;
+        int _speedTag;
+
+        /// <summary>How far clips are stretched, and which speeds they cover with it.</summary>
+        void Speeds(MotionCharacter character)
+        {
+            SerializedProperty range = Of("_strideWarping").FindPropertyRelative(nameof(StrideWarpSettings.Range)), search = Of("_poseSearch");
+            SerializedProperty runs = search.FindPropertyRelative(nameof(MatcherSettings.RunsFrom)), sprints = search.FindPropertyRelative(nameof(MatcherSettings.SprintsFrom));
+            Header("Speed");
+            EditorGUILayout.Slider(range, 0f, 1f, new GUIContent("Stretch Range", "Share by which a clip is sped up or slowed down at most before the length of its steps changes as well. The chart shows which speeds are covered within it. In a gap between two speeds the closest clips are used beyond this range."));
+            From(runs, "Runs From", "Speed in metres per second from which the clips of the second speed are used, usually running. At 0 the clips that need the least change are used.");
+            From(sprints, "Sprints From", "Speed in metres per second from which the clips of the third speed are used, usually sprinting. At 0 the clips that need the least change are used.");
+            if (Of("_database").objectReferenceValue is not MotionDatabase { IsBaked: true } database) return;
+            _speedsShown = EditorGUILayout.Foldout(_speedsShown, "Covered Speeds", true);
+            if (!_speedsShown) return;
+            var names = new string[database.TagNames.Count + 1];
+            names[0] = "All";
+            for (int i = 1; i < names.Length; i++) names[i] = database.TagNames[i - 1];
+            _speedTag = EditorGUILayout.Popup("Tag", Mathf.Min(_speedTag, names.Length - 1), names);
+            SpeedChart.Draw(database, _speedTag == 0 ? 0UL : 1UL << (_speedTag - 1), range.floatValue, runs.floatValue, sprints.floatValue);
+        }
+
+        static void From(SerializedProperty speed, string name, string tooltip)
+        {
+            EditorGUILayout.PropertyField(speed, new GUIContent(name, tooltip));
+            speed.floatValue = Mathf.Max(0f, speed.floatValue);
         }
 
         ReorderableList? _list;
@@ -94,7 +127,7 @@ namespace Posefinder.Editor
         {
             var database = Of("_database").objectReferenceValue as MotionDatabase;
             if (database == null)
-                EditorGUILayout.HelpBox("No Motion Database assigned. Create one with Assets > Create > Posefinder > Motion Source and bake it.", MessageType.Warning);
+                EditorGUILayout.HelpBox("No Motion Database assigned. Posefinder contains no animations. Create a Motion Source with your own clips (Assets > Create > Posefinder > Motion Source) or import those of the Game Animation Sample (Tools > Posefinder), and bake it.", MessageType.Warning);
             else if (!database.IsBaked) EditorGUILayout.HelpBox($"{database.name} contains no data. Bake it from its Motion Source.", MessageType.Error);
             Animator animator = character.GetComponent<Animator>();
             if (animator.avatar == null || !animator.avatar.isHuman)
@@ -120,7 +153,6 @@ namespace Posefinder.Editor
                 ("JumpThreshold", "Pose Jump Threshold", "Frames of the current clip that are less than this time in seconds ahead are not selected."),
                 ("TrajectoryTolerance", "Trajectory Tolerance", "Deviation of the desired trajectory in metres that triggers a search before the interval has elapsed."));
             if (Of("_warpStride").boolValue) EditorGUILayout.PropertyField(Of("_strideWarping"), new GUIContent("Stride Warping Limits"), true);
-            if (Of("_lockFeet").boolValue) EditorGUILayout.PropertyField(Of("_footLocking"), new GUIContent("Foot Locking Limits"), true);
             EditorGUILayout.PropertyField(Of("_cullWhenInvisible"), new GUIContent("Cull When Invisible", Of("_cullWhenInvisible").tooltip));
         }
 

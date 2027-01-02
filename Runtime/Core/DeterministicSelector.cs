@@ -53,6 +53,14 @@ namespace Posefinder
             }
         }
 
+        /// <summary>Whether an option supports all measures.</summary>
+        public bool Supports(int variant, ReadOnlySpan<int> measures)
+        {
+            if (measures.Length != _weights.Length) throw new ArgumentException("One value per measure is required.", nameof(measures));
+            for (int i = 0; i < measures.Length; i++) if (measures[i] < _variants[variant].Min[i] || measures[i] > _variants[variant].Max[i]) return false;
+            return true;
+        }
+
         /// <summary>Index of the closest option that supports all measures, or -1. The first one is selected on a tie.</summary>
         /// <param name="measures">One value per measure.</param>
         /// <param name="available">Per option whether it can be selected. All of them if it is empty.</param>

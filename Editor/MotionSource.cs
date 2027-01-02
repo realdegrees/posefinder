@@ -23,6 +23,15 @@ namespace Posefinder.Editor
         }
 
         [Serializable]
+        public sealed class ClipPreference
+        {
+            [Tooltip("The preference applies to clips whose asset path contains one of these comma-separated terms.")]
+            public string include = "";
+            [Tooltip("Cost by which these clips may be worse than other clips and are still selected. Compare it with the costs in the panel of the debug view.")]
+            [Min(0f)] public float cost = 0.2f;
+        }
+
+        [Serializable]
         public sealed class BoneWeight
         {
             public HumanBodyBones bone = HumanBodyBones.LeftFoot;
@@ -54,6 +63,8 @@ namespace Posefinder.Editor
         [Tooltip("Clips whose name contains one of these comma-separated terms are treated as loops.")]
         public string loops = "Loop";
         public List<TagRule> tags = new List<TagRule>();
+        [Tooltip("Clips that are selected before others that fit about as well. The highest matching entry applies.")]
+        public List<ClipPreference> preferences = new List<ClipPreference>();
         [Tooltip("Sample rate of the baked poses in frames per second.")]
         [Range(15f, 60f)] public float frameRate = 30f;
         [Tooltip("Time in seconds at the end of non-looping clips that is excluded from the search.")]
@@ -84,6 +95,7 @@ namespace Posefinder.Editor
         {
             string text = FormattableString.Invariant($"{exclude}|{loops}|{frameRate}|{tail}|{rootVelocity}|{rootBone}");
             foreach (TagRule each in tags) text += $"|{each.include};{each.exclude};{each.tags}";
+            foreach (ClipPreference each in preferences) text += FormattableString.Invariant($"|{each.include}+{each.cost}");
             foreach (TrajectorySample each in trajectory) text += FormattableString.Invariant($"|{each.time};{each.position};{each.facing}");
             foreach (BoneWeight each in bones) text += FormattableString.Invariant($"|{each.bone};{each.position};{each.velocity}");
             return Hash128.Compute(text).ToString();
@@ -103,6 +115,14 @@ namespace Posefinder.Editor
             foreach (string word in Split(list))
                 if (text.IndexOf(word, StringComparison.OrdinalIgnoreCase) >= 0) return true;
             return false;
+        }
+
+        /// <summary>Preference of a clip by its asset path.</summary>
+        public float PreferenceOf(string path)
+        {
+            float most = 0f;
+            foreach (ClipPreference each in preferences) if (ContainsAny(path, each.include)) most = Mathf.Max(most, each.cost);
+            return most;
         }
 
         public Schema BuildSchema()

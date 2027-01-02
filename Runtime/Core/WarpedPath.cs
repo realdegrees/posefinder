@@ -30,7 +30,10 @@ namespace Posefinder
         readonly WarpMark[] _marks;
         /// <summary>Progress toward the next mark per frame, horizontal and vertical.</summary>
         readonly float[] _along, _up;
-        float _enter = 1f, _leave = 1f;
+        /// <summary>Number of frames within which the rate changes between two parts that follow each other without a gap.</summary>
+        const float Ease = 3f;
+        /// <summary>Playback rates and the frames at which they are reached. Between them the rate is eased.</summary>
+        readonly List<(float frame, float rate)> _paces = new List<(float, float)>();
         int _last;
 
         public IReadOnlyList<WarpMark> Marks => _marks;
@@ -57,39 +60,72 @@ namespace Posefinder
         /// <summary>Frame at which warping toward a mark starts.</summary>
         int FitsFrom(int mark) => Math.Clamp(_marks[mark].From, _marks[mark - 1].Frame, _marks[mark].Frame - 1);
 
-        /// <summary>Adjusts the playback rate at both ends to the speed of the character. The captured rate is reached when warping starts, and the exit speed after
-        /// the last mark.</summary>
+        /// <summary>Adjusts the playback rate to the speed of the character: at both ends the clip moves as fast as the character, and in between it is played as fast as
+        /// the length of the warped path requires, see <see cref="PathPace"/>.</summary>
         /// <param name="frameRate">Frame rate of the clip.</param>
         /// <param name="enter">Speed before the clip in metres per second. The captured speed is used if it is 0 or less.</param>
         /// <param name="leave">Speed after the clip in metres per second.</param>
         /// <param name="last">Last frame that is played.</param>
-        public void MeetSpeeds(float frameRate, float enter, float leave, int last)
+        /// <param name="even">Plays all warped parts at one rate, which fits the whole path to the speeds at both ends.</param>
+        public void MeetSpeeds(float frameRate, float enter, float leave, int last, in PathPaceSettings settings, bool even = false)
         {
             _last = Math.Clamp(last, _marks[^1].Frame, _path.Length - 1);
-            _enter = _marks.Length > 1 ? Share(enter, _marks[0].Frame, FitsFrom(1)) : 1f;
-            _leave = Share(leave, _marks[^1].Frame, _last);
+            _paces.Clear();
+            int fits = _marks.Length > 1 ? FitsFrom(1) : _marks[0].Frame;
+            _paces.Add((_marks[0].Frame, Share(enter, _marks[0].Frame, fits, in settings)));
+            float one = even && _marks.Length > 2 ? RateBetween(0, _marks.Length - 1, frameRate, enter, leave, in settings) : 0f;
+            for (int i = 1; i < _marks.Length; i++)
+            {
+                int from = FitsFrom(i), to = _marks[i].Frame;
+                float rate = one > 0f ? one : RateBetween(i - 1, i, frameRate, enter, leave, in settings), ease = MathF.Min(Ease, (to - from) * 0.3f);
+                // Where a part begins without a gap, its rate is reached within it.
+                if (from + ease > _paces[^1].frame) _paces.Add((from > _paces[^1].frame + ease ? from : from + ease, rate));
+                _paces.Add((_last > to + ease ? to : to - ease, rate));
+            }
+            if (_last > _paces[^1].frame) _paces.Add((_last, Share(leave, _marks[^1].Frame, _last, in settings)));
 
-            float Share(float speed, int first, int end)
+            float Share(float speed, int first, int end, in PathPaceSettings limits)
             {
                 if (speed <= 0f || end <= first) return 1f;
-                Vector3 way = AtFrame(end).Position - AtFrame(first).Position;
-                float own = new Vector2(way.X, way.Z).Length() * frameRate / (end - first);
-                return own < 0.5f ? 1f : Math.Clamp(speed / own, 0.6f, 1.25f);
+                float own = Flat(AtFrame(end).Position - AtFrame(first).Position) * frameRate / (end - first);
+                return own < 0.5f ? 1f : Math.Clamp(speed / own, limits.MinRate, limits.MaxRate);
             }
         }
+
+        /// <summary>The rate that the warped path from one mark to another requires.</summary>
+        float RateBetween(int first, int last, float frameRate, float enter, float leave, in PathPaceSettings settings)
+        {
+            int from = FitsFrom(first + 1), to = _marks[last].Frame;
+            // The speeds at both ends are the captured ones, except where the character enters and leaves the clip.
+            float before = first == 0 && enter > 0f ? enter : Captured(from, -1), after = last == _marks.Length - 1 && leave > 0f ? MathF.Min(Captured(to, 1), leave) : Captured(to, 1);
+            float way = 0f, rise = 0f;
+            for (int i = first + 1, at = from; i <= last; at = _marks[i++].Frame) way += Flat(AtFrame(_marks[i].Frame).Position - AtFrame(at).Position);
+            for (int frame = from; frame < to; frame++) rise = MathF.Max(rise, (AtFrame(frame + 1).Position.Y - AtFrame(frame).Position.Y) * frameRate);
+            return PathPace.Rate((to - from) / frameRate, way, before, after, rise, settings);
+
+            float Captured(int frame, int way)
+            {
+                int other = Math.Clamp(frame + way * (int)MathF.Max(1f, 0.1f * frameRate), 0, _path.Length - 1);
+                return other == frame ? 0f : Flat(_path[other].Position - _path[frame].Position) * frameRate / Math.Abs(other - frame);
+            }
+        }
+
+        static float Flat(Vector3 way) => Real.Sqrt(way.X * way.X + way.Z * way.Z);
 
         /// <summary>Playback rate at a frame while the clip drives the root.</summary>
         public float Rate(float frame)
         {
-            int fits = _marks.Length > 1 ? FitsFrom(1) : _marks[0].Frame, lands = _marks[^1].Frame;
-            if (frame < fits) return Between(_enter, 1f, (frame - _marks[0].Frame) / (fits - _marks[0].Frame));
-            return frame > lands && _last > lands ? Between(1f, _leave, (frame - lands) / (_last - lands)) : 1f;
-
-            static float Between(float a, float b, float t)
+            if (_paces.Count == 0) return 1f;
+            if (frame <= _paces[0].frame) return _paces[0].rate;
+            for (int i = 1; i < _paces.Count; i++)
             {
-                t = Math.Clamp(t, 0f, 1f);
-                return a + (b - a) * t * t * (3f - 2f * t);
+                (float to, float rate) = _paces[i];
+                if (frame > to) continue;
+                (float from, float before) = _paces[i - 1];
+                float t = (frame - from) / (to - from);
+                return before + (rate - before) * t * t * (3f - 2f * t);
             }
+            return _paces[^1].rate;
         }
 
         void Progress(int first, int last)
@@ -119,6 +155,13 @@ namespace Posefinder
             float t = frame - a;
             return new RootPose(Vector3.Lerp(from.Position, to.Position, t),
                 from.Yaw + MathF.IEEERemainder(to.Yaw - from.Yaw, 2f * MathF.PI) * t);
+        }
+
+        /// <summary>The pose <paramref name="frames"/> after a frame if the path continued at the speed it has there. It fills the rest of the step in which the clip ends.</summary>
+        public RootPose Beyond(float frame, float frames)
+        {
+            RootPose end = At(frame);
+            return new RootPose(end.Position + end.Position - At(frame - MathF.Max(0f, frames)).Position, end.Yaw);
         }
 
         /// <summary>The frame that corresponds to the position of a root moved by the game. It never decreases. The playback rate is limited to the range 0.2 to 2,

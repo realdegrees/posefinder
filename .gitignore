@@ -16,8 +16,6 @@ extracted.json
 # The masks of the package
 !/Runtime/Unity/Resources/Posefinder/*.asset
 /Captured/
-# The man and his torch are made by Tools~/Man.
-!/Samples~/Walking Man/Man/Man.fbx
-!/Samples~/Walking Man/Torch/Torch.fbx
-!/Samples~/Walking Man/Torch/Torch Poses.fbx
+# The sample character is made by Tools~/Man.
+!/Samples~/Sample Character/Man/Man.fbx
 __pycache__/

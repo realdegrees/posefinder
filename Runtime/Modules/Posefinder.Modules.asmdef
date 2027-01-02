@@ -1,0 +1,10 @@
+{
+  "name": "Posefinder.Modules",
+  "rootNamespace": "Posefinder.Unity",
+  "references": ["Posefinder.Core", "Posefinder.Unity", "Unity.Burst"],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": true,
+  "autoReferenced": true,
+  "noEngineReferences": false
+}

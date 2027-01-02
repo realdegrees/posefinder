@@ -20,6 +20,8 @@ namespace Posefinder
         float* _shown, _speed, _carried, _carriedSpeed;
         int _width;
         float _elapsed, _duration;
+        /// <summary>Rotation from the extrapolated to the new pose in the last step.</summary>
+        float _turnX, _turnY, _turnZ;
         bool _hasShown, _hasSpeed, _blending;
 
         public bool Blending => _blending;
@@ -35,6 +37,18 @@ namespace Posefinder
             _width = width;
         }
 
+        /// <summary>Returns a copy of the blend that uses other memory of the same size.</summary>
+        public PoseBlend CopyTo(float* memory)
+        {
+            for (int i = 0; i < Memory(_width); i++) memory[i] = _shown[i];
+            PoseBlend copy = this;
+            copy._shown = memory;
+            copy._speed = memory + _width;
+            copy._carried = memory + _width * 2;
+            copy._carriedSpeed = memory + _width * 3;
+            return copy;
+        }
+
         /// <summary>Starts a transition with the next step. It is complete after <paramref name="duration"/> seconds.</summary>
         public void Cut(float duration)
         {
@@ -48,6 +62,7 @@ namespace Posefinder
                 _carried[i] = _shown[i];
                 _carriedSpeed[i] = _hasSpeed ? _speed[i] : 0f;
             }
+            _turnX = _turnY = _turnZ = 0f;
             _elapsed = 0f;
             _duration = duration;
             _blending = true;
@@ -88,8 +103,22 @@ namespace Posefinder
             for (int i = 0; i < 3; i++) speed[i] *= left;
             float* turn = stackalloc float[3];
             PoseMath.Turn(carried, rotation, turn);
+            Continue(turn);
             for (int i = 0; i < 4; i++) rotation[i] = carried[i];
             PoseMath.Rotate(rotation, turn, share);
+        }
+
+        /// <summary>Keeps the direction of the rotation. If the new pose turns past half a turn during the transition, the shorter way round changes sides, and the body would jump to
+        /// it.</summary>
+        void Continue(float* turn)
+        {
+            float angle = (float)Math.Sqrt(turn[0] * turn[0] + turn[1] * turn[1] + turn[2] * turn[2]);
+            if (turn[0] * _turnX + turn[1] * _turnY + turn[2] * _turnZ < 0f && angle > MathF.PI * 0.5f)
+            {
+                float other = 1f - 2f * MathF.PI / angle;
+                for (int i = 0; i < 3; i++) turn[i] *= other;
+            }
+            (_turnX, _turnY, _turnZ) = (turn[0], turn[1], turn[2]);
         }
 
         void Remember(float* pose, float dt)

@@ -11,7 +11,13 @@ public class TwistTests
 
     static Twist After(float seconds, float aim, float pose, float speed, Twist twist = default, float seen = 0f, bool grounded = true, float hips = 0f, float chest = 0f)
     {
-        for (float t = 0f; t < seconds; t += Dt) twist.Step(aim * Degree, pose * Degree, chest * Degree, seen * Degree, speed, grounded, hips * Degree, Dt, Settings);
+        int step = 0;
+        for (float t = 0f; t < seconds; t += Dt)
+        {
+            twist.Step(aim * Degree, pose * Degree, chest * Degree, seen * Degree, 0f, speed, grounded, hips * Degree, Dt, Settings);
+            // No clip turns in place.
+            if (++step % 6 == 0) twist.Found(0f, 0f);
+        }
         return twist;
     }
 
@@ -25,7 +31,7 @@ public class TwistTests
         {
             aim += ((float)random.NextDouble() - 0.4f) * 1.2f;
             float seen = MathF.Sin(i * 0.2f) * 30f * Degree;
-            twist.Step(aim, 46f * Degree, 80f * Degree, seen, i / 200 % 2 * 2f, i % 700 < 600, 0f, Dt, Settings);
+            twist.Step(aim, 46f * Degree, 80f * Degree, seen, 0f, i / 200 % 2 * 2f, i % 700 < 600, 0f, Dt, Settings);
             Assert.That(Off(twist.Hips + seen, aim + 80f * Degree), Is.LessThanOrEqualTo(70.01f));
         }
     }
@@ -67,7 +73,7 @@ public class TwistTests
     public void Twist_starts_from_the_current_yaw()
     {
         var twist = new Twist();
-        twist.Step(0f, 40f * Degree, 0f, 0f, 0f, true, 0f, 0f, Settings);
+        twist.Step(0f, 40f * Degree, 0f, 0f, 0f, 0f, true, 0f, 0f, Settings);
         Assert.That(twist.Hips, Is.EqualTo(0f).Within(1e-5f));
     }
 }

@@ -62,10 +62,13 @@ namespace Posefinder
         public int Size { get; }
         /// <summary>Number of stored values per pose including padding.</summary>
         public int Stride { get; }
+        /// <summary>Whether the first value of the padding holds the cost of the clip that is added to its distance, see <see cref="Clip.Preference"/>. It is 0 in every
+        /// query, so the search needs no additional comparison.</summary>
+        public bool HasPreference { get; }
         /// <summary>Largest time offset of the trajectory channels in seconds.</summary>
         public float Furthest { get; }
 
-        public Schema(IReadOnlyList<string> bones, IReadOnlyList<Channel> channels)
+        public Schema(IReadOnlyList<string> bones, IReadOnlyList<Channel> channels, bool hasPreference = false)
         {
             if (channels.Count == 0) throw new ArgumentException("A schema needs at least one channel.", nameof(channels));
             Bones = bones;
@@ -82,7 +85,8 @@ namespace Posefinder
                 Furthest = Math.Max(Furthest, channel.Time);
             }
             Size = size;
-            Stride = (size + Lanes - 1) / Lanes * Lanes;
+            HasPreference = hasPreference;
+            Stride = (size + (hasPreference ? 1 : 0) + Lanes - 1) / Lanes * Lanes;
         }
 
         public int Offset(int channel) => _offsets[channel];

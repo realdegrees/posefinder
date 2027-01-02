@@ -284,7 +284,7 @@ namespace Posefinder.Editor
             _clip!.SampleAnimation(_actor, _time);
             var bounds = new Bounds();
             bool any = false;
-            foreach (Transform each in _actor!.GetComponentsInChildren<Transform>())
+            foreach (Transform each in Body(_actor!.transform).GetComponentsInChildren<Transform>())
                 if (!any) { bounds = new Bounds(each.position, Vector3.zero); any = true; }
                 else bounds.Encapsulate(each.position);
             float size = Mathf.Max(0.5f, bounds.extents.magnitude);
@@ -307,8 +307,30 @@ namespace Posefinder.Editor
         {
             Handles.SetCamera(camera);
             Handles.color = new Color(0.9f, 0.62f, 0.38f);
+            Transform from = Body(root);
+            foreach (Transform bone in from.GetComponentsInChildren<Transform>())
+                if (bone != from && (from != root || bone.parent != root)) Handles.DrawAAPolyLine(4f, bone.parent.position, bone.position);
+        }
+
+        /// <summary>The pelvis: the first bone from which the spine and the legs branch. Helper bones beside it, for example of attachments, are not part of the body.
+        /// The whole model if it is not built like a body.</summary>
+        static Transform Body(Transform root)
+        {
+            if (root.TryGetComponent(out Animator animator) && animator.isHuman) return animator.GetBoneTransform(HumanBodyBones.Hips);
             foreach (Transform bone in root.GetComponentsInChildren<Transform>())
-                if (bone != root && bone.parent != root) Handles.DrawAAPolyLine(4f, bone.parent.position, bone.position);
+            {
+                int limbs = 0;
+                foreach (Transform child in bone) if (Length(child) >= 3) limbs++;
+                if (limbs >= 3) return bone;
+            }
+            return root;
+
+            static int Length(Transform bone)
+            {
+                int longest = 0;
+                foreach (Transform child in bone) longest = Mathf.Max(longest, Length(child));
+                return longest + 1;
+            }
         }
 
         /// <summary>Draws the root motion path and the current position on it.</summary>

@@ -52,6 +52,7 @@ namespace Posefinder.Editor
             source.loops = "_Loop";
             void Rule(string include, string exclude, string tags) => source.tags.Add(new MotionSource.TagRule { include = include, exclude = exclude, tags = tags });
             Rule("/Idle/, Crouch_to_Stand", "Crouch_Idle, Stand_to_Crouch", "idle");
+            Rule("_Idle_Break", "", "idle break");
             Rule("/Walk/", "", "walk");
             Rule("/Run/", "", "run");
             Rule("/Sprint/", "", "sprint");
@@ -94,7 +95,7 @@ namespace Posefinder.Editor
                     (move.minDepth, move.maxDepth) = climb ? (0f, 1000f) : !vault ? (0.6f, 1000f) : speed == 0f ? (0f, 0.6f) : deep ? (0.25f, 0.6f) : (0f, 0.25f);
                     moves.Add(name, move);
                 }
-                move.clips.Add(new TraversalClip { clip = of });
+                move.clips.Add(new TraversalClip { clip = of, motion = of.Replace("_Lfoot", "").Replace("_Rfoot", "") });
             }
             return new List<TraversalMove>(moves.Values);
         }
