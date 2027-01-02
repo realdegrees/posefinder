@@ -1,0 +1,26 @@
+---
+title: Overview
+description: Hold, aim and swing things while the legs keep moving.
+---
+
+The pose search moves the whole body. The module **Motion Pose Layer** puts your own poses and clips on top, bone by bone. Add it to characters that hold, carry, aim, wave or swing something. All others work without it.
+
+<Clip name="aiming" alt="A character carries a bow, a rifle and a pistol in turn and aims each at a moving ball while it walks, crouches and jumps" />
+
+## What it can do
+
+| Page | What it is for |
+|---|---|
+| [Base poses](./base-poses.mdx) | Hold something while the character moves. Start here |
+| [Pose masks](./pose-masks.mdx) | Choose how much each bone follows a pose |
+| [Actions](./actions.mdx) | Play a swing, a gesture or another clip that takes over the body for a moment |
+| [Aiming](./aiming.mdx) | Point a held object at a target |
+
+## Works with other modules
+
+- **[Hands and held objects](../hands.mdx)** gives the object weight, also during an action, except while the hands are stabilized. It keeps a second hand on the object, holds it more steadily while aiming and can push it with an impulse.
+- **[Head look](../head-look.mdx)** turns the head on top of the pose. With its setting **Aim Direction** it follows the aimed pose.
+- **[Hit flinch](../flinch.mdx)** moves the body on top of the pose.
+- Head look and hit flinch are weaker during an action. Each has a setting **Weight in Actions** for it.
+- **[Jumps and falls](../jumps-and-falls.mdx)** keep the feet from stepping around while the character aims in the air.
+- **[Vaults and climbs](../vaults-and-climbs.mdx#vault-while-holding-something)** take over the arms they need. The base pose returns afterwards.

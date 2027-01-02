@@ -1,0 +1,219 @@
+---
+title: Write your own module
+description: Add your own behavior to a character.
+---
+
+A module is a component that takes part in every step of a character. The package comes with [several](./index.mdx), and you can write your own, for example to lean into curves.
+
+## Write your first module
+
+[Motion Head Look](./head-look.mdx) is a good example to learn from, because it only does one thing. Your game decides when and where the character looks. The module turns the head there and back, on top of the current pose.
+
+<Clip name="head-look" alt="A character walks past a lamp and keeps its head turned to it until the lamp is behind it. An arrow shows where it looks">
+The finished Motion Head Look from the package.
+</Clip>
+
+This is a small version that you can build yourself:
+
+```csharp title="SimpleHeadLook.cs"
+using Posefinder.Unity;
+using Unity.Collections;
+using UnityEngine;
+using UnityEngine.Animations;
+using UnityEngine.Playables;
+
+public sealed class SimpleHeadLook : MotionModule
+{
+    // The game sets where to look, in world space. Null turns the head back.
+    public Vector3? Target { get; set; }
+
+    Transform _head;
+    NativeArray<Quaternion> _turn;   // shared with the job, which runs on another thread
+
+    // 1. Add a job that changes the finished pose.
+    protected override ModulePlayables OnAttach(PlayableGraph graph)
+    {
+        var animator = GetComponent<Animator>();
+        _head = animator.GetBoneTransform(HumanBodyBones.Head);
+        _turn = new NativeArray<Quaternion>(1, Allocator.Persistent);
+        _turn[0] = Quaternion.identity;
+        var job = new TurnHead { Head = animator.BindStreamTransform(_head), Turn = _turn };
+        return new ModulePlayables { AfterFeet = AnimationScriptPlayable.Create(graph, job, 1) };
+    }
+
+    protected override void OnDetach() => _turn.Dispose();
+
+    // 2. In every step, turn a bit closer to the target, or back.
+    protected override void BeforeSearch(float deltaTime)
+    {
+        if (!_turn.IsCreated) return;
+        Quaternion wanted = Quaternion.identity;
+        if (Target.HasValue)
+        {
+            Quaternion ahead = Character.RenderedRoot.Rotation();
+            wanted = Quaternion.LookRotation(Target.Value - _head.position) * Quaternion.Inverse(ahead);
+            wanted = Quaternion.RotateTowards(Quaternion.identity, wanted, 70f);   // the farthest a head turns
+        }
+        Quaternion closer = Quaternion.Slerp(_turn[0], wanted, 1f - Mathf.Exp(-6f * deltaTime));
+        _turn[0] = Quaternion.RotateTowards(_turn[0], closer, 300f * deltaTime);   // degrees per second
+    }
+
+    // 3. The job lays the turn over the pose.
+    struct TurnHead : IAnimationJob
+    {
+        public TransformStreamHandle Head;
+        [ReadOnly] public NativeArray<Quaternion> Turn;
+
+        public void ProcessRootMotion(AnimationStream stream) { }
+
+        public void ProcessAnimation(AnimationStream stream) =>
+            Head.SetRotation(stream, Turn[0] * Head.GetRotation(stream));
+    }
+}
+```
+
+Add it to the character. There is nothing to register. Then tell it from your game where to look, for example at a lamp that is close:
+
+```csharp title="LookAtLamp.cs"
+using UnityEngine;
+
+public sealed class LookAtLamp : MonoBehaviour
+{
+    [SerializeField] SimpleHeadLook look;
+    [SerializeField] Transform lamp;
+
+    void Update()
+    {
+        bool isNear = Vector3.Distance(lamp.position, transform.position) < 5f;
+        look.Target = isNear ? lamp.position : null;
+    }
+}
+```
+
+The module has two halves. `BeforeSearch` runs on the main thread, where you can use your game objects, and decides how far the head turns. `TurnHead` is an animation job. It runs later, together with the rest of the animation, and applies the turn. Because the job only adds a turn, the small head movements of the clip are kept.
+
+The finished Motion Head Look also turns the neck, has a setting for every limit, and lets go of a target behind the character. [Its page](./head-look.mdx) lists everything.
+
+### Optional additions
+
+After a teleport, the head should not turn back slowly from its old direction:
+
+```csharp
+protected override void OnTeleported()
+{
+    if (_turn.IsCreated) _turn[0] = Quaternion.identity;
+}
+```
+
+An arrow in the [debug view](../troubleshooting/debug-view.mdx) shows where the module turns the head:
+
+```csharp
+protected override void OnDrawDebug(MotionDebugDraw draw)
+{
+    if (!_turn.IsCreated) return;
+    Vector3 way = _turn[0] * Character.RenderedRoot.Rotation() * Vector3.forward;
+    draw.Arrow(_head.position, way * 0.4f, Color.magenta);
+}
+```
+
+## Turn the torso without a job
+
+The torso is simpler, because the character turns it for you. Set `TorsoOffset` in a module, in degrees:
+
+```csharp
+protected override void BeforeSearch(float deltaTime) =>
+    TorsoOffset = new TorsoOffset(yaw: 0f, pitch: 10f, roll: 0f);   // leans forward
+```
+
+If you only need to do that once, set `character.TorsoOffset` instead. No module is needed.
+
+## What a module can do
+
+| Member | Use it to |
+|---|---|
+| `BeforeSearch`, `AfterSearch` | Read and change the character in each step |
+| `TorsoOffset` | Turn or lean the torso. The head keeps its direction |
+| `OnAttach` | Insert animation jobs before or after the legs are moved to where the feet belong |
+| `OnTeleported`, `OnResumed` | Reset after a jump in position or a pause |
+| `OnDrawDebug` | Add lines and values to the [debug view](../troubleshooting/debug-view.mdx) |
+| `Order` | Run before or after other modules. Jumps are at -10, vaults at -5, the pose layer at 0, foot IK at 10, flinch at 25, hands at 50, head look at 100. Yours is at 0 unless you override it |
+| `PoseWeight` | Say how much of the whole pose your module determines, from 0 to 1, for example with a clip of your own. The feet follow your module by this share. At 1, the search pauses and later continues from the pose that is shown |
+| `FeetWeight` | Say how much the left and the right foot are held where the steps put them, from 0 to 1 |
+| `BobWeight` | Reduce the up and down of the body with each step |
+| `StepScale` | Make the steps shorter or longer. The clip then plays faster or slower, so the character keeps its speed |
+| `ClipRate` | Set the playback speed of a movement without steps, such as a jump |
+| `ReservedTags` | Keep clips with these [tags](../animation-data/tags.mdx) out of the normal search, so that only your module plays them |
+| `WeightOf` | Tell the debug view how much your module moves a bone, for **Layer Weights** |
+
+`Character` gives access to the Motion Character. The built-in modules use the same members and nothing else, so yours can do everything they do.
+
+## Work together with other modules
+
+`Character.Module<T>()` returns another module of the same character, or `null` if it has none. This is how the built-in ones find each other:
+
+```csharp
+var layer = Character.Module<MotionPoseLayer>();
+bool isAiming = layer != null && layer.IsAiming;
+```
+
+The [pose layer](./pose-layer/index.mdx) has the most to offer to other modules:
+
+| Member | What it is |
+|---|---|
+| `UsedHands` | Set it to the hands your module moves. The base pose then lets go of those arms |
+| `IsAiming`, `CurrentAim` | Whether an aimed pose is shown, and where it points right now |
+| `CurrentClip`, `ClipTime` | The clip that is shown, and its time |
+| `IsFullBody` | Whether the clip also moves the legs |
+| `ActionWeight(bone)`, `WeightOf(bone)` | How much an action, or the whole layer, moves a bone |
+| `Suspended` | Set it to turn the layer off for a while |
+
+A module that moves the body should keep held objects in the hands. `Access` of [Motion Hands](./hands.mdx) does that inside your job. Motion Flinch in the package shows how, in `Runtime/Modules/MotionFlinch.cs`.
+
+## Play your own animation in a module
+
+`OnAttach` returns playables, and the character connects them to its graph. This module blends a clip over the whole body:
+
+```csharp title="FullBodyClip.cs"
+using Posefinder.Unity;
+using UnityEngine;
+using UnityEngine.Animations;
+using UnityEngine.Playables;
+
+public sealed class FullBodyClip : MotionModule
+{
+    [SerializeField] AnimationClip clip;
+    [SerializeField, Range(0f, 1f)] float weight;
+    AnimationLayerMixerPlayable _mixer;
+
+    protected override ModulePlayables OnAttach(PlayableGraph graph)
+    {
+        _mixer = AnimationLayerMixerPlayable.Create(graph, 2);
+        AnimationClipPlayable playable = AnimationClipPlayable.Create(graph, clip);
+        playable.SetApplyFootIK(false);
+        graph.Connect(playable, 0, _mixer, 1);
+        return new ModulePlayables { BeforeFeet = _mixer, PoseInput = 0 };
+    }
+
+    protected override void BeforeSearch(float deltaTime)
+    {
+        if (_mixer.IsValid()) _mixer.SetInputWeight(1, weight);
+        PoseWeight = weight;
+    }
+}
+```
+
+| Field of ModulePlayables | What it is |
+|---|---|
+| `BeforeFeet` | Runs on the pose of the search, before the legs are moved |
+| `AfterFeet` | Runs on the finished pose, for example for a head or hand correction |
+| `PoseInput` | The input that receives the pose. The last one by default. In a layer mixer the pose belongs on 0, the lowest layer |
+| `Entry` | Only for a chain of several playables: the first one, which receives the pose. The last one goes into `BeforeFeet` or `AfterFeet` |
+
+While `PoseWeight` is 1, there are no searches and the feet follow your pose completely. The blend into and out of your own pose is up to you, as with `weight` here. The character removes the playables by itself. Call `Reattach()` if you need different ones.
+
+## Common problems
+
+- **The feet jump when your own clip begins.** Unity corrects the feet of every clip by itself. Turn that off with `SetApplyFootIK(false)` on the playable, as in the example above.
+- **The module does nothing.** Your class has its own `OnEnable` or `OnDisable`, which hides the one that registers the module. Write `protected override` and call the base method first.
+- **Character is null in Awake.** The base class sets it in `OnEnable`, which runs later. Use it from there on.
+- **The module reacts strongly after a teleport.** It compares the new position or direction with the one before. Reset your stored values in `OnTeleported`.

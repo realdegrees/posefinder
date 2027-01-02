@@ -1,0 +1,58 @@
+---
+title: Update from 0.2.2
+description: What to change in a project that used Posefinder 0.2.2.
+---
+
+Version 0.3.0 changes a few names and places. Go through this page once after updating. If you start with 0.3.0, you don't need it.
+
+## Vaults and climbs
+
+They are now a [module](../modules/vaults-and-climbs.mdx) on the character. The asset with your moves is called **Traversal Set** and keeps all its values.
+
+1. Add the component **Motion Traversal** to the character.
+2. Assign your existing asset to **Moves**.
+3. Start moves on the component instead of the asset:
+
+```csharp
+// 0.2.2, on the asset
+traversal.Begin(character, wall, speed, leave);
+
+// 0.3.0, on the component
+motionTraversal.Begin(wall, speed, leave);
+```
+
+`Pick` stays on the asset: `motionTraversal.Moves.Pick(...)`.
+
+## Hip twist in movement states
+
+If a movement state turned the hip twist off, enter its tag under **Motion Pose Layer > Advanced > No Hip Twist Tags**. The old entries are not carried over. To turn it off from code:
+
+```csharp
+// 0.2.2
+character.DisabledFeatures |= MotionFeature.HipTwist;
+
+// 0.3.0
+layer.HipTwistEnabled = false;
+```
+
+## Values saved with your characters
+
+Existing characters keep the values they were saved with. These defaults are new:
+
+| Setting | 0.2.2 | 0.3.0 |
+|---|---|---|
+| [Continuing Pose Bias](../character/search-tuning.mdx) | 1 | 0.3 |
+| Stride length, under **Advanced > Stride Warping Limits** | 0.7 to 1.3 times | 0.6 to 1.35 times |
+
+How much a clip may be sped up or slowed down is now one setting, [Stretch Range](../character/speeds.mdx).
+
+## Clips from the Game Animation Sample
+
+The import now gives idles that look around or stretch the tag `idle break`. To get it in an existing Motion Source, add the rule from [Tags](../animation-data/tags.mdx#tag-clips-with-rules) and bake again. Then [leave the tag out of the search](../animation-data/tags.mdx#idles-that-play-once).
+
+## Your own scripts
+
+- **Assembly definitions** that use a module also need a reference to `Posefinder.Modules`.
+- **Foot locking is gone**, with `LockFeet`, `FootLocking`, `PelvisOffset` and `MotionFeature.FootLocking`. Remove these calls. For slopes and stairs, there is the new module [Foot IK](../modules/foot-ik.mdx).
+- **Renamed for your own modules:** `BeforeFootLocking` and `AfterFootLocking` are now `BeforeFeet` and `AfterFeet`.
+- **Renamed in the debug view:** `MotionDebugLayers.RootOffset` is now `MotionDebugLayers.Root`.

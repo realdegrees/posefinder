@@ -1,0 +1,79 @@
+---
+title: Actions
+description: Play a swing, a gesture or another clip that takes over the body for a moment.
+---
+
+An action, such as swinging a held object, should use the whole body while the character stands, and leave the legs alone once it runs. The [pose layer](./index.mdx) handles both.
+
+<Clip name="action" alt="A character swings a torch. The clip controls the whole body until the character starts to run, then the legs follow the pose search, and after the swing only the right arm holds the carry pose">
+Orange follows the clip, blue the pose search. The clip controls the whole body at first. When the character runs, the pose search takes over the legs. After the swing, only the arm with the torch keeps its pose.
+</Clip>
+
+## Play an action
+
+```csharp
+var layer = GetComponent<MotionPoseLayer>();
+
+layer.Play(new LayerPose(swingClip, upperBodyMask), fullBodyUntil: 0.8f);
+```
+
+- Until 0.8 s into the clip, it controls the legs too.
+- After that, the search takes over the legs as soon as the character moves, and the mask applies.
+
+A clip that does not loop holds its last frame. Return to the base pose when it is done:
+
+```csharp
+void Update()
+{
+    if (layer.ActiveClip == swingClip && layer.ClipTime >= swingClip.length) layer.Stop();
+}
+```
+
+`fullBodyUntil: 0` leaves the legs to the mask from the start. `float.PositiveInfinity` keeps them with the clip to the end.
+
+## Keep the hands on the path of the clip
+
+A swing played while running doesn't look like the clip alone: the steps move the torso, and the hands move with it. A hammer that hits a post in the clip can then pass beside it. `StabilizeHands` takes this extra movement out of the hands for the part of the clip you choose, so the held object moves exactly as it was recorded:
+
+```csharp
+layer.Play(new LayerPose(swingClip, upperBodyMask), fullBodyUntil: 0.4f);
+layer.StabilizeHands(from: 0.5f, until: 0.8f);
+```
+
+<Clip name="stabilize-hands" alt="Two characters swing a torch while running, without and with StabilizeHands, with the path of the torch head drawn">
+The line is the path of the torch: orange without `StabilizeHands`, blue with it.
+</Clip>
+
+Call it after `Play`. The times are seconds in the clip.
+
+## Follow the timing of your game
+
+`layer.ClipTime` advances by itself. If your game decides how far an action has come, for example in multiplayer, set it in every step.
+
+## Settings
+
+These are under **Locomotion During Actions**. They apply while the character moves:
+
+| Setting | What it does | Default |
+|---|---|---|
+| Torso Rotation | How much the torso still turns with each step | 0.4 |
+| Torso Lean | How much it still leans into the movement | 0.4 |
+| Pelvis Height | How much of the clip's crouch is kept while running | 0.5 |
+| Arm Swing | How much of the arm swing is mixed in | 0 |
+| Hand Stabilization | How exactly stabilized hands stay on the path | 1 |
+| Release | Lets the upper body return to the base pose early | 0 |
+| Release Time | How long that takes at running speed | 0.35 s |
+
+For a single clip, pass your own values:
+
+```csharp
+LocomotionBlend blend = layer.ActionBlend;
+blend.Release = 1f;
+layer.Play(new LayerPose(swingClip), fullBodyUntil: 0.4f, blend: blend);
+```
+
+## Common problems
+
+- **The character slides while the action plays.** Until `fullBodyUntil`, the clip controls the legs, but your game still moves the character. Slow the character down for that time, or lower `fullBodyUntil`.
+- **The character freezes at the end of an action.** A clip that doesn't loop holds its last frame. Call `Stop` when it is done, as in the example above.
+- **The torso turns to the aim direction during an action.** A clip played without `fullBodyUntil` or `StabilizeHands` counts as a pose, and poses follow the [aim direction](./aiming.mdx). Set one of the two.

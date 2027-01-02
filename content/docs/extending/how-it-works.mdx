@@ -1,0 +1,47 @@
+---
+title: How it works
+description: What happens between the bake and the finished pose, and where to find it in the package.
+---
+
+You don't need this page to use Posefinder. It helps if you want to read the code, change it or write a larger [module](../modules/your-own-module.mdx).
+
+## Bake
+
+The bake samples your clips, by default 30 times per second, and stores three things: the poses, the movement of the root and the foot contacts.
+
+For every sample, it also calculates a row of numbers, the **features**. They describe the moment: where the feet and hips are, how fast they move, how fast the character moves, and where it was and will be. Each group of features is divided by how much it varies over the whole database, so that centimeters and meters per second can be compared.
+
+## Search
+
+While the game runs, the same features are calculated from the current pose and the [predicted path](../character/movement-input.mdx). The search returns the moment with the smallest weighted difference.
+
+It doesn't have to look at every moment. Groups of 16 and 64 neighboring moments share a box that contains all their features. If the box is already too far away, the whole group is skipped. The result is the same as with a full search.
+
+## Pose
+
+After the search, several animation jobs run one after another:
+
+1. The selected pose is read, and the transition from the previous clip is blended.
+2. The `BeforeFeet` part of each module follows, such as the [pose layer](../modules/pose-layer/index.mdx).
+3. The legs are moved to where the feet belong. This includes [stride warping](../character/speeds.mdx#steps-that-match-the-speed).
+4. The `AfterFeet` part of each module comes last. It sees the finished pose.
+
+[Without an Animator](./without-animator.mdx), your game evaluates the same pose in its own jobs.
+
+## Folders in the package
+
+| Folder | Content |
+|---|---|
+| `Runtime/Core` | Search, prediction and planning, in C# without Unity types |
+| `Runtime/Unity` | The Motion Character, its database, groups and the debug view |
+| `Runtime/Modules` | All built-in modules. They only use what your own modules can use too |
+| `Editor` | Bake, inspectors and the Clip Annotations window |
+| `Samples~` | The sample character |
+| `Tools~` | The export of the Game Animation Sample, and the scripts that generate the sample character |
+| `Dotnet~` | Tests of the core |
+
+The core can be tested without Unity. In the folder of the package, run:
+
+```bash
+dotnet test Dotnet~/Tests
+```

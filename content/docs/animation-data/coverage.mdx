@@ -1,0 +1,43 @@
+---
+title: Coverage
+description: Find out which speeds and directions your clips cover.
+---
+
+If a movement looks poor in the game, check here first. Two charts help you:
+
+| Chart | Where | Answers |
+|---|---|---|
+| **Coverage** | On the Motion Database | Which clips do I have? |
+| **Covered Speeds** | On the Motion Character, under **Speed** | How well do they fit the speeds of my game? |
+
+Both are read in the same way: the **direction** is the movement direction, with forward at the top, and the **distance** from the center is the speed. Choose a **Tag** to look at one kind of movement only, for example `crouch`.
+
+## See which clips you have
+
+Select the Motion Database.
+
+<Clip name="coverage" alt="The coverage chart of a Motion Database: choosing the tag run, hovering over fields, and clicking one to list its clips" />
+
+Each ring is 1 m/s. **Brighter** fields have more seconds of clips, faint ones have none. Hover over a field to see how many seconds and clips it has. Click it to limit the list of clips below to that field.
+
+**Directions without clips** lists tags for which single directions are missing.
+
+## See how well they fit each speed
+
+A speed without clips of its own is not lost, because clips are [adapted to the speed](../character/speeds.mdx). Open **Covered Speeds** on a Motion Character with a baked database to see by how much.
+
+<Clip name="covered-speeds" alt="The circle under Covered Speeds: pointing at different speeds, then raising the Stretch Range until the gaps close" />
+
+The dots mark the speeds of your clips. Point at a place to read its speed, the clips used for it and how much they are changed.
+
+| Color | Meaning |
+|---|---|
+| Light blue: within the range | Covered by changing the playback within the **Stretch Range** |
+| Dark blue: slowest and fastest clips | Slower or faster than all clips. Covered without a limit |
+| Brownish gray: gap | Between two speeds, or a direction without clips |
+
+## What to do about gaps
+
+- **Your game never moves the character that way:** you don't need to do anything.
+- **Only the speed is missing:** the closest clips are used, with a larger change. If that doesn't look good enough, add clips for that speed or raise the [Stretch Range](../character/speeds.mdx#change-how-clips-are-adapted).
+- **The direction is missing, and your game does move the character that way:** add clips for it.

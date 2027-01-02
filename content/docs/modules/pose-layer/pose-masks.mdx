@@ -1,0 +1,49 @@
+---
+title: Pose masks
+description: Choose how much each bone follows a pose.
+---
+
+A Pose Mask tells the [pose layer](./index.mdx) how much each bone follows a pose. It holds one weight per bone. 0 follows the pose search, 1 follows the clip, and values between mix the two. An arm at 0.6 holds a torch and still swings a little with each step.
+
+<Clip name="pose-mask" alt="The arm weight of a Pose Mask rises from 0 to 1 and falls again while the character runs with a torch, with the body colored by weight">
+Blue follows the pose search, orange the added pose. The label shows the weight of the arm. The fingers always follow the pose, because they hold the torch.
+</Clip>
+
+## Create a mask
+
+Select **Assets > Create > Posefinder > Pose Mask**, or choose **New...** from the menu beside any mask field. Set a weight per body part, or unfold the part to set single bones.
+
+A mask is not tied to a character. It works for every Humanoid.
+
+## Included masks
+
+| Mask | Contains |
+|---|---|
+| Arms | Both arms with fingers. Default for base poses |
+| Arms and Torso | The same, plus the torso |
+| Upper Body | The same, plus the head. Default for played clips |
+| Left Arm, Right Arm | One arm with fingers |
+| Full Body | Everything |
+
+To change one, open it and press **Create Copy...**.
+
+- The **torso** has a single weight, because the spine turns as a whole.
+- The weight of a **foot** also weakens the [stride warping](../../character/speeds.mdx#steps-that-match-the-speed) of its leg.
+- **Import Avatar Mask** takes over an existing Unity Avatar Mask.
+
+## Bones outside the Humanoid skeleton
+
+Bones outside the Humanoid skeleton, such as an attachment point for a held object, follow the clip only if you list them under **Other Transforms**. Enter their name or their path below the character.
+
+## Change weights at runtime
+
+```csharp
+mask[HumanBodyBones.RightHand] = 0.5f;
+```
+
+The new weight applies at once, without a blend. To blend, assign a different mask instead.
+
+## Common problems
+
+- **Changing the mask of one character changes all of them.** They share the same mask asset. Give the character its own copy with `Instantiate(mask)`.
+- **Weights I changed in Play Mode are still changed afterwards.** Unity keeps changes to assets when you leave Play Mode. Change a copy instead, made with `Instantiate(mask)`.

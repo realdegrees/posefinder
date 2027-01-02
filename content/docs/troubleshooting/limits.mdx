@@ -1,0 +1,23 @@
+---
+title: Limits
+description: What Posefinder does not do, and what your game does instead.
+---
+
+- **Humanoid characters only.** Characters need a Humanoid avatar. The clips you bake may be [Generic](../animation-data/motion-source.mdx#use-generic-clips).
+- **No height in the search.** It only compares movement along flat ground. [Foot IK](../modules/foot-ik.mdx) fits the feet to slopes and stairs. Clips made for them are selected with [tags](../animation-data/tags.mdx).
+- **No finger poses.** They come from your clips.
+- **No movement through the level.** Your game moves the character.
+- **No detection of obstacles.** Your game finds obstacles and the ground, and passes them on.
+- **No more than 57 tags** in one database. All tags of a pose are stored as the 64 bits of a single number, so that the search can compare them in one step. Posefinder needs seven of the bits itself.
+- **No more than 64 base poses** on one character. The reason is the same: each one has a bit that remembers whether its **Min Speed** is reached.
+- **No mix of two walks.** The legs follow either the search or a clip you play. They are mixed during transitions only, because two gaits at once make the feet slide.
+
+## Not tried yet
+
+These may work, but nobody has tested them with this version:
+
+- **Other systems than Windows.** Posefinder was tested in the Unity editor and in a finished game, both on Windows.
+- **Vaults and climbs with other clips** than those of the [Game Animation Sample](../animation-data/game-animation-sample.mdx).
+- **Vaults and climbs on moving obstacles,** such as a driving car. The path is fitted once, when the move begins.
+
+If you try one of them, please [report what you find](https://github.com/realdegrees/posefinder/issues).

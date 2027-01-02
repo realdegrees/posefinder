@@ -1,0 +1,37 @@
+---
+title: Installation
+description: Add Posefinder to a Unity project.
+---
+
+## Requirements
+
+- Unity 6 with the Built-in or the Universal Render Pipeline
+- Humanoid characters
+- Animation clips. **The package doesn't contain any**, see [Get animation clips](#get-animation-clips)
+
+## Install the package
+
+1. Open the Package Manager.
+2. Select **+ > Install package from git URL**.
+3. Enter this address:
+
+```text
+https://github.com/realdegrees/posefinder.git#v0.3.0
+```
+
+The part after `#` pins the version. To update, install again with the tag of the newer release. Coming from 0.2.2, see [what to change](./update-from-0-2-2.mdx). Unity Burst is installed along with the package.
+
+If your scripts are in an assembly definition, add references to `Posefinder.Core` and `Posefinder.Unity`, and to `Posefinder.Modules` if you use [modules](../modules/index.mdx). Without assembly definitions, there is nothing to do.
+
+## Get animation clips
+
+Nothing moves right after installing, because Posefinder comes without animations. There are two ways to get clips:
+
+- **Use your own.** Any clips with root motion work, for example recorded ones or clips from the Asset Store. [Which clips to provide](../animation-data/index.mdx#which-clips-to-provide) lists the movements you need. Then put them into a [Motion Source](../animation-data/motion-source.mdx) and bake it.
+- **Import the [Game Animation Sample](../animation-data/game-animation-sample.mdx).** It is free and has several hundred clips recorded for motion matching. The import needs Unreal Engine and about 25 GB of free disk space, and it creates the finished database for you.
+
+Both ways end with a **Motion Database**, the asset every character needs.
+
+## Next steps
+
+With a database, [try the sample](./sample.mdx) to see a finished setup, or go straight to [your own character](./your-character.mdx).

@@ -1,0 +1,62 @@
+---
+title: Problems and fixes
+description: Find the page that explains what you see.
+---
+
+Turn on the [debug view](./debug-view.mdx) first. It answers most of these questions.
+
+## The character does not move or stands in a T-pose
+
+| Check | Fix |
+|---|---|
+| You haven't added any clips yet | The package contains none. [Get animation clips](../getting-started/installation.mdx#get-animation-clips) |
+| The inspector of the Motion Character shows a warning | Follow it. It covers a missing database, an empty one and a missing Humanoid avatar |
+| A filter that no clip meets | Check the tag in the [coverage chart](../animation-data/coverage.mdx) |
+| **Pose Interval** is 0 in your code | That pauses the character. 1 updates it every frame |
+| The character was removed from a Motion Group | Add it to a group again |
+
+## The movement looks wrong
+
+| You see | Read |
+|---|---|
+| Starts and stops come late | [What happens without a movement input](../character/movement-input.mdx#what-happens-without-a-movement-input) |
+| The feet slide, or steps look rushed or stretched | [Speeds](../character/speeds.mdx#common-problems) |
+| The character keeps switching between clips | [Search tuning](../character/search-tuning.mdx#which-setting-to-change) |
+| The character freezes after changing its state | [Movement states](../character/movement-states.mdx#common-problems) |
+| The character glides a long way after a respawn | [Motion Character](../character/index.mdx#common-problems) |
+| The body swings too far on a stop | [Stop swing](../character/index.mdx#stop-swing-how-the-body-settles-after-a-stop) |
+| The body trails too far | [Root offset](../character/index.mdx#root-offset-how-the-visible-character-catches-up) |
+
+## A pose or an action looks wrong
+
+| You see | Read |
+|---|---|
+| The pose never shows, or the wrong one does | [Base poses](../modules/pose-layer/base-poses.mdx#common-problems) |
+| A held object tilts with every step | [Hold a pose more steadily](../modules/pose-layer/base-poses.mdx#hold-a-pose-more-steadily) |
+| The torso looks stiff | [Settings for base poses](../modules/pose-layer/base-poses.mdx#settings) |
+| The character slides during an action, or freezes at its end | [Actions](../modules/pose-layer/actions.mdx#common-problems) |
+| The held object does not aim | [Aiming](../modules/pose-layer/aiming.mdx#common-problems) |
+
+## A module does nothing, or does it at the wrong time
+
+| You see | Read |
+|---|---|
+| The landing starts too early or too late | [Jumps and falls](../modules/jumps-and-falls.mdx#common-problems) |
+| A vault never starts | [Vaults and climbs](../modules/vaults-and-climbs.mdx#common-problems) |
+| The second hand is off the object | [Hold an object with both hands](../modules/hands.mdx#hold-an-object-with-both-hands) |
+| A held object shows no weight | [Hands and held objects](../modules/hands.mdx#common-problems) |
+| The head doesn't turn | [Head look](../modules/head-look.mdx#common-problems) |
+| A hit hardly shows | [Hit flinch](../modules/flinch.mdx#common-problems) |
+
+## Baking stops with a message
+
+| Message | Fix |
+|---|---|
+| "No source model assigned" | Assign the model the clips were made for |
+| "The clip folders contain no animation clips" | Check the folders and the term under **Exclude** |
+| "was baked with an incompatible version of this package" | Bake again after an update |
+| "The database is out of date" | Press **Bake** |
+
+## Still stuck?
+
+[Open an issue](https://github.com/realdegrees/posefinder/issues) with your Unity version, the package version and, if you can, a short recording with the debug view on.

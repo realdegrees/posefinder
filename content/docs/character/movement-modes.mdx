@@ -1,0 +1,31 @@
+---
+title: Movement modes
+description: Decide whether the game or the clips move the character.
+---
+
+**Movement Mode** is under **Advanced** on the Motion Character.
+
+<Clip name="movement-modes" alt="The same start, run and stop in the modes Simulation, Root Motion and Blended side by side" />
+
+| Mode | What moves the character | Use it for |
+|---|---|---|
+| **Simulation** | Your game. The animation follows | Most games, and everything in multiplayer |
+| **Root Motion** | The clips | Slow, heavy movement where exact control matters less |
+| **Blended** | The clips, pulled toward the position your game gives | A middle way for single player |
+
+## Simulation: your game moves the character
+
+The default. Your code moves the transform. The visible character may trail it within the limits of the [root offset](./index.mdx#root-offset-how-the-visible-character-catches-up). How far the body swings on after a stop is a setting of its own, the [stop swing](./index.mdx#stop-swing-how-the-body-settles-after-a-stop).
+
+## Root Motion: the clips move the character
+
+The clips move the transform over the ground. Your [movement input](./movement-input.mdx) only says where the player wants to go. Height, gravity and collisions stay the job of your game.
+
+## Blended: a mix of both
+
+Like Root Motion, but the character is pulled toward `At(0)` of your movement input. **Blend Half-Life** is the time in which half of the distance is covered, 0.2 s by default. Lower values follow your game more closely.
+
+## Common problems
+
+- **Blended looks exactly like Root Motion.** The character has nothing to be pulled toward. Either there is no movement input, or its `At(0)` returns the position of the transform. In this mode, return the position where your game wants the character to be.
+- **The character moves twice as fast in Root Motion.** Both the clip and your own code move the transform. Stop moving it in your code.

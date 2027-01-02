@@ -1,0 +1,63 @@
+---
+title: Motion Source
+description: Choose the clips, tag them and bake the database.
+---
+
+A Motion Source is the recipe for a database. Create one with **Assets > Create > Posefinder > Motion Source**.
+
+<Clip name="bake" alt="Dragging a clip folder into a Motion Source, pressing Bake, and the finished database with its coverage chart and clip list" />
+
+## Create and bake a Motion Source
+
+1. **Source Model:** the Humanoid model the clips were made for.
+2. **Clip Folders:** drag folders onto the field. All clips inside are used, including subfolders.
+3. **Bake.**
+
+Only new and modified clips are sampled again, so later bakes are quick. The inspector tells you when the database is out of date.
+
+## Give clips tags
+
+Rules in the Motion Source give clips [tags](./tags.mdx), such as `crouch`. Your game uses them to decide which clips may play.
+
+## Prefer certain clips
+
+If several clips fit about equally well, you can say which ones you like better, for example a take that turned out especially well. Each entry of **Clip Preferences** has two fields:
+
+| Field | What it does |
+|---|---|
+| Path Contains | Terms in the asset path of the clips, separated by commas |
+| Cost | How much worse these clips may fit and still be selected. 0 changes nothing. A new entry starts at 0.2 |
+
+Useful values are between 0.1 and 1. Above that, a clip is selected even if others fit visibly better. To find a value, turn on the **Panel** of the [debug view](../troubleshooting/debug-view.mdx) and compare it with the costs listed there. If several entries match a clip, the highest one counts.
+
+Bake again after a change.
+
+## Use Generic clips
+
+Clips imported as **Generic** can be baked too. They must be inside a model file, their bones need the same names as those of the source model, and **Root Bone** under [Advanced settings](#advanced-settings) must name their root motion bone. The source model and the characters in your game still have to be Humanoid.
+
+## Advanced settings
+
+| Setting | What it does | Default |
+|---|---|---|
+| Exclude | Skips clips whose path contains one of these terms | empty |
+| Loops | Clips whose name contains one of these terms are treated as loops | `Loop` |
+| Root Bone | Name of the root motion bone in Generic clips | `root` |
+| Frame Rate | Samples per second. Fewer make a smaller database | 30 |
+| Tail | Seconds at the end of a clip without a loop that the search does not start in | 0.2 |
+| Trajectory | Times at which the paths are compared, with weights for position and facing | −0.4 to 1 s |
+| Bones | Bones whose position and speed are compared | feet, hips |
+| Root Velocity | Weight of the current speed | 1 |
+
+Raise the trajectory weights for a character that follows the input more closely, and the bone weights for smoother transitions.
+
+## Can I delete the source clips?
+
+Yes. Sampled clips are kept in a folder named after the source, ending in `Pieces~`, and stay in the database until you press **Remove** in the inspector. Keep that folder, or the next bake can't include them. A different source model, frame rate or root bone needs all source files again.
+
+## Common problems
+
+- **A clip I don't want keeps being selected.** Clip preferences can only favor clips, not hold them back. Favor the other clips instead, or leave this one out with **Exclude**.
+- **A walk or run stutters each time its clip ends.** The clip is not recognized as a loop, because its name contains none of the terms under **Loops**. Add a term that matches its name, then bake again.
+- **Generic clips fail to bake.** They have to meet a few conditions, for example about the names of their bones. Check them under [Generic clips](#use-generic-clips).
+

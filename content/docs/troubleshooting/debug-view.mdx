@@ -1,0 +1,68 @@
+---
+title: Debug view
+description: See what the search decides, and why.
+---
+
+Add a **Motion Debug View** next to the Motion Character. It draws in the Game view and in builds, for as many characters as you like.
+
+<Clip name="course" alt="A character runs a course while lines show the predicted path, the selected clip, the desired velocity and the root" />
+
+## What the lines show
+
+| Layer | Shows |
+|---|---|
+| **Predicted Path** (orange) | Where your movement input says the character is going. The thinner line, slightly above the blue one |
+| **Selected Clip** (blue) | Where the current clip is going |
+| **Desired Velocity** (pink) | What the player asks for, as an arrow beside the root |
+| **Root** (brown) | A ring where the visible character is. A line leads to a dot at the real position and gets shorter as the character [catches up](../character/index.mdx#root-offset-how-the-visible-character-catches-up) |
+| **Modules** | What [modules](../modules/index.mdx) draw, for example where the head looks. [Your own can draw too](#draw-something-from-your-own-module) |
+| **Status**, **Legend** | Current clip, tags and cost, and the names of the colors |
+
+Orange and blue next to each other mean a good match. When a character stops, watch its hips move past the ring: that is the [stop swing](../character/index.mdx#stop-swing-how-the-body-settles-after-a-stop).
+
+In the air, the orange line shows the fall down to the landing. During a vault or climb, the blue line shows the fitted path to the end of the clip.
+
+**Desired Velocity** shows `DesiredVelocity` of your [movement input](../character/movement-input.mdx#show-the-input-in-the-debug-view). Without it, the arrow is estimated from the predicted path.
+
+These are on by default. Switch on more in the inspector:
+
+| Layer | Shows |
+|---|---|
+| **Possible Clips** (gray) | Every clip the last search could select, each from its best moment. Fainter means a worse fit |
+| **Transitions** (red) | Where the playback changed to another clip or moment |
+| **Pose Features** | The bones the search compares |
+| **Velocity** | Current velocity |
+| **Path History** | The last 1.5 seconds |
+| **Layer Weights** | The body colored by the [pose layer](../modules/pose-layer/index.mdx): blue for the search, orange for the clip |
+| **Panel** | Playback, weights, candidates and what each part of the comparison costs |
+
+**Trajectory Time** sets how far the lines look ahead, 0.6 s by default. It only changes the drawing.
+
+## Draw something from your own module
+
+Every [module](../modules/your-own-module.mdx) can add to this view. Override `OnDrawDebug` and use what it gives you:
+
+```csharp
+protected override void OnDrawDebug(MotionDebugDraw draw)
+{
+    draw.Arrow(transform.position, transform.forward, Color.magenta);
+    draw.Value("State", "looking at the lamp");
+}
+```
+
+There are also `Line`, `Point` and `Circle`. All of them belong to the layer **Modules**. Lines and shapes appear in the scene, values in the **Panel**.
+
+## Find problems with the lines
+
+| You see | It means |
+|---|---|
+| The blue line leaves the orange one | No clip fits this speed or direction, or the filter excludes it. Check the [coverage](../animation-data/coverage.mdx) |
+| The orange line points the wrong way | The [movement input](../character/movement-input.mdx) predicts something else than the game does |
+| Many gray lines as dark as the best one | Several clips fit equally well. That is fine, unless the character switches between them |
+| The feet slide | The speed of the clip is far from the speed of the character. Check the [covered speeds](../animation-data/coverage.mdx#see-how-well-they-fit-each-speed) |
+| Red marks close together | The search can't decide. Raise the [Continuing Pose Bias](../character/search-tuning.mdx) |
+
+## Common problems
+
+- **The frame rate drops while the debug view is on.** The layer **Possible Clips** needs an extra search for each character. With a large database, that takes about 1.5 ms, ten times per second. Turn the layer off. When you measure, disable the whole component, which then costs nothing.
+- **Layer Weights does not color a mesh.** Unity doesn't let scripts read this mesh. Turn on **Read/Write** in the import settings of the model.

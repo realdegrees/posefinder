@@ -1,0 +1,86 @@
+---
+title: Aiming
+description: Point a held object at a target while moving in any direction.
+---
+
+The [pose layer](./index.mdx) can turn a played pose toward a direction in the world. The spine does the turning. If it would twist too far, the character [turns on the spot](#turn-on-the-spot-while-aiming) or, while moving, turns its hips.
+
+<Clip name="aiming" alt="A character carries a bow, a rifle and a pistol in turn and aims each at a moving ball while it walks, crouches and jumps" />
+
+## Aim a pose at a target
+
+```csharp
+var layer = GetComponent<MotionPoseLayer>();
+
+// The local axis of the held object that points at the target.
+layer.Play(new LayerPose(aimClip, upperBodyMask), aimAxis: new AimAxis(heldObject, Vector3.forward));
+
+// In every frame:
+layer.AimDirection = target.position - heldObject.position;
+
+// Done:
+layer.Stop();
+layer.AimDirection = null;
+```
+
+- `heldObject` is your own object, attached to the hand bone. The second value is its local direction that should point at the target.
+- Without an `AimAxis`, the forward direction of the clip is turned to the target.
+- Without an `AimDirection`, the character aims where it faces.
+
+`AimDirection` includes up and down.
+
+## Turn on the spot while aiming
+
+While a standing character aims, its feet stay planted and only the torso follows. Once the aim is more than the **Step Angle** away from the hips, the search plays a clip that turns on the spot, and the character steps around. If the aim comes back, it stops turning early.
+
+Your database needs clips that turn on the spot for this, for example by 45, 90, 135 and 180 degrees to both sides. Without them, the hips still follow, but the feet slide.
+
+## Make the object feel heavy
+
+**Aim Half-Life** lets the pose follow the aim with a delay. It is the time in which half of a change is covered. 0, the default, follows exactly. Values up to about 0.15 s work well.
+
+```csharp
+layer.AimHalfLife = 0.08f;
+Vector3 pointing = layer.CurrentAim;   // where the pose points right now
+```
+
+For something that should start along the object itself, such as a beam of light, use `CurrentAim`. For something that should go exactly where the player aims, use your own aim direction.
+
+<Clip name="aim-half-life" alt="Two characters with a rifle follow the same quick change of direction, with Aim Half-Life 0 s and 0.08 s" />
+
+## Settings
+
+| Setting | What it does | Default |
+|---|---|---|
+| Locomotion Influence: Aim Pose | How much steps and breathing still move the torso while a pose is aimed. Lower it for a steadier object | 0.5 |
+
+The others are under **Advanced**:
+
+| Setting | What it does | Default |
+|---|---|---|
+| Max Torso Twist | Largest angle between chest and pelvis. Beyond it, the pelvis is pulled along at once, for example when the aim moves very fast | 60° |
+| Step Angle | How far the aim can move away from the hips before a standing character turns on the spot | 35° |
+| Pelvis Half-Life | How quickly the pelvis follows when no clip turns it | 0.12 s |
+| Turn: Anticipation | How far ahead the movement of the aim is predicted to choose the turn | 0.15 s |
+| Turn: Max Anticipation | The most this prediction may add | 50° |
+| Turn: Min Scale, Turn: Max Scale | How much less or more than recorded a clip may turn, so that it ends at the aim | 0.6, 1.4 |
+| Twist: Walk Speed | From this speed on, an aiming character turns its hips as in the clip of its steps | 0.4 m/s |
+| Twist: Stand Speed | Below this speed, it counts as standing | 0.2 m/s |
+| No Hip Twist Tags | States in which the hips don't turn with the aim and the feet don't step around, for example `hover, prone` | empty |
+| Spine Weights | How the turn is spread over the spine, from bottom to top | 0.4, 0.35, 0.25 |
+
+For a single clip, pass other limits to `Play`:
+
+```csharp
+layer.Play(new LayerPose(aimClip), hipTwist: new TwistSettings(most: 40f, stay: 20f, ease: 0.1f));
+```
+
+The three values are **Max Torso Twist**, **Step Angle** and **Pelvis Half-Life**.
+
+## Common problems
+
+- **The character holds its pose, but does not turn to the target.** The pose is a base pose, and those are not aimed. Start the clip with `Play`.
+- **A clip started with Play does not turn to the target either.** `fullBodyUntil` or `StabilizeHands` make it an [action](./actions.mdx), and actions keep their own direction. Leave both out for a pose that should aim.
+- **The feet stay where they are while the torso turns.** Either the tag of the current [movement state](../../character/movement-states.mdx) is listed under **No Hip Twist Tags**, or the mask has no weight on the torso. Check both.
+- **The feet slide when the character turns on the spot.** The database has no clips that turn on the spot, or your [filter](../../animation-data/tags.mdx#ask-for-tags-in-your-code) leaves them out. [Add them](#turn-on-the-spot-while-aiming) and bake again.
+- **Sideways and backward steps look poor.** An aiming character often moves in directions it doesn't face, and your clips may not include them. Check the [coverage](../../animation-data/coverage.mdx) of these directions.

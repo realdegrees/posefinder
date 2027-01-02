@@ -1,0 +1,105 @@
+---
+title: Foot IK
+description: Place the feet on slopes, stairs and uneven ground.
+---
+
+The clips were recorded on a flat floor. The module **Motion Foot IK** fits the feet to the ground your character really stands on, and lowers the hips as far as the lower foot needs. On flat ground, nothing changes.
+
+<Clip name="foot-ik" alt="Two characters walk side by side up a ramp, down stairs and over uneven ground. Without the module the feet float or sink in, with Motion Foot IK they stand on the ground" />
+
+## Place the feet on the ground
+
+1. Add **Motion Foot IK** next to the Motion Character.
+2. Set **Ground Layers** to the layers of your ground. The ground needs colliders.
+
+There is nothing to call. The module looks up where each foot will be set down next, so a foot already moves to the right height during the step.
+
+## Walk up and down stairs
+
+On a step, a character controller jumps up by the height of the step. The module lets the body follow evenly instead. **Step Smoothing** sets how long that takes at least, and **Max Step Time** how long it takes at most when the character is slow. The transform itself is not changed.
+
+On a flight of stairs, one step follows the next, and the body would fall farther and farther behind. The module recognizes a flight and keeps the body close to it. **Stair Lag** sets how far it may stay behind: lower values follow each step more closely, higher ones are smoother.
+
+On the way down, the character takes shorter and quicker steps, so that the front foot doesn't land far below the rear one. Its speed stays the same. **Stair Step Length** sets how short they get.
+
+Set **Max Foot Offset** a little higher than the step height of your controller, or the foot can't reach the next step.
+
+## Leave the feet alone in some states
+
+A crawling character doesn't stand on its feet. Enter the tag of that [state](../character/movement-states.mdx), for example `prone`, under **Excluded Tags**. The feet are not placed while your movement input asks for it.
+
+## Settings
+
+| Setting | What it does | Default |
+|---|---|---|
+| Ground Layers | The layers that count as ground | all except Ignore Raycast |
+| Weight | How much of the correction is used. 0 turns it off | 1 |
+| Max Pelvis Drop | How far the hips are lowered at most. Ground farther below is ignored | 0.5 m |
+| Max Foot Offset | How far a foot is moved up or down at most | 0.45 m |
+| Pelvis Half-Life | Time in which the hips cover half of the way to their new height | 0.12 s |
+| Step Smoothing | Shortest time in which the body follows its controller up or down a step. 0 moves it at once | 0.12 s |
+| Step Distance | Distance the character walks while the body follows. A slow character therefore takes longer than a fast one | 0.35 m |
+| Max Step Time | Longest time for it, however slow the character is | 0.4 s |
+| Stair Lag | How far the body stays behind on a flight of stairs: above it on the way down, below it on the way up | 0.24 m |
+| Stair Step Length | Length of a walking step on the way down steep stairs, as a share of a normal step. Flatter stairs and running shorten it less. 1 keeps the normal steps | 0.5 |
+| Max Slope | Steeper ground counts as the side of an object: a foot uses its height, but is not tilted to it | 50° |
+| Excluded Tags | States in which the feet are not placed | empty |
+
+These are under **Advanced**:
+
+| Setting | What it does | Default |
+|---|---|---|
+| Blend In | Time in which the module takes effect, for example after a landing. At a jump, it also ends in this time | 0.125 s |
+| Blend Out | Time in which the effect ends otherwise | 0.35 s |
+| Fall Time | How softly a foot follows ground that drops away under it | 0.06 s |
+| Contact Height | A foot up to this height counts as standing | 0.06 m |
+| Contact Fade | Over this distance above it, the foot gradually stops counting as standing | 0.12 m |
+| Min Leg Length | The shortest a leg may get, from hip to ankle, as a share of its full length. It keeps the knee from folding too far on a high step. 0 turns the limit off | 0.26 |
+| Max Leg Length | On the way down a flight of stairs, the lower leg stretches to this share of its full length before the hips are lowered | 0.985 |
+| Pelvis Lead | On the way down a flight of stairs, the hips start to lower this long before the foot lands | 0.1 s |
+
+## Use your own ground check
+
+If your game already knows whether the character is on the ground, pass it on. Otherwise the module finds out with rays:
+
+```csharp
+footIK.IsGrounded = isGrounded;
+```
+
+If your ground has no colliders, give the module your own way to find it:
+
+```csharp title="FlatWorld.cs"
+using Posefinder.Unity;
+using UnityEngine;
+
+public sealed class FlatWorld : MonoBehaviour, IGroundSource
+{
+    void Start() => GetComponent<MotionFootIK>().Ground = this;
+
+    // The highest ground below a point, at most "distance" meters down.
+    public bool FindGround(Vector3 from, float distance, out float height, out Vector3 normal)
+    {
+        height = 0f;   // look it up in your own world here
+        normal = Vector3.up;
+        return height <= from.y && from.y - height <= distance;
+    }
+}
+```
+
+## Works with other modules
+
+- **[Jumps and falls](./jumps-and-falls.mdx)** and **[vaults and climbs](./vaults-and-climbs.mdx)**: the feet follow the clip until the character is back on the ground.
+- **[Hit flinch](./flinch.mdx)**: the feet stay on the ground while the body gives way.
+
+## What your game decides
+
+How the character moves over the ground. The module only changes how it looks: the transform, the collision and the pose search stay the same.
+
+## Common problems
+
+- **The feet float above the ground or sink into it.** The module doesn't find the ground. Check that it has a collider and that its layer is part of **Ground Layers**.
+- **The character stands on something invisible.** An invisible collider, for example of a helper object, is on one of the **Ground Layers**. Move it to another layer. Triggers are ignored.
+- **A foot doesn't reach the next step.** The step is higher than **Max Foot Offset**. Raise it.
+- **The body bounces on stairs, or floats above them.** If it bounces with every step, raise **Stair Lag**. If it floats on the way down or sinks in on the way up, lower it.
+- **A foot sinks into a high step or a rock.** The ground is almost at hip height, for example while crouching. Standing on it would fold the leg too far, so **Min Leg Length** keeps the foot lower. Reduce the value if you prefer a foot on top.
+- **The foot isn't tilted on a very steep slope.** The ground is steeper than **Max Slope**, so it counts as the side of an object. Raise the value to the steepest slope your character can walk on.

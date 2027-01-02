@@ -1,0 +1,55 @@
+---
+title: Multiplayer
+description: What to send, what to leave to each machine.
+---
+
+Posefinder has no networking and needs none. Keep the mode **Simulation**, sync the movement as you do already, and let every machine animate all characters itself.
+
+## What to send over the network
+
+| Send | Use it for |
+|---|---|
+| Position and yaw | The transform of the character |
+| Velocity, or the input | Predicting the path of remote characters |
+| State, such as crouching | The [filter](../animation-data/tags.mdx#ask-for-tags-in-your-code) of the movement input |
+| Which action started, and when | `layer.Play` and `layer.ClipTime` |
+| Aim direction | `layer.AimDirection` |
+| Which object is held | `hands.Hold` |
+| Where a character is hit, and with which velocity | `flinch.Hit` |
+
+Don't send poses or clip names of the locomotion.
+
+## Animate remote characters
+
+Give remote characters a movement input too, fed by what you received. If you only have positions, leave it out: the path is then extended from the movement of the transform. Starts and stops come a little later.
+
+Interpolate the transform between network updates as usual. The animation reads the transform once per frame.
+
+## Choose when characters are updated
+
+By default, all characters are updated after the `Update` of your scripts. If your simulation runs at another time, take over:
+
+```csharp
+group.Automatic = false;       // a Motion Group in your scene
+group.Add(character);          // for every character
+
+// After your simulation and interpolation:
+group.Step(Time.deltaTime);
+```
+
+A character belongs to one group. After `group.Remove`, it isn't updated until you add it to a group again.
+
+## Handle position corrections
+
+- **Small corrections** need nothing. The [root offset](../character/index.mdx#root-offset-how-the-visible-character-catches-up) hides them.
+- **Respawns and teleports:** call `character.NotifyTeleport()`.
+
+## Synchronize vaults and climbs
+
+Use `PathTiming.Simulation`, so that your game moves the character. `traversal.Moves.Pick` uses whole numbers only and chooses the same move on every machine. Which clip of the move is played, and from which moment, depends on the current pose and can differ, so don't base gameplay on them.
+
+## Detect hits on a server
+
+- Turn off **Cull When Invisible** under **Advanced**. Otherwise characters no camera sees are not animated, and their bones stand still.
+- Poses can differ slightly between machines, since each one searches for itself. Decide hits on one machine only.
+- If poses must not matter for hits, use simple shapes on the transform and a small **Max Translation**.

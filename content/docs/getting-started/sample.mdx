@@ -1,0 +1,38 @@
+---
+title: Try the sample
+description: A character you control with the keyboard, moved by your clips.
+---
+
+The **Sample Character** sample contains a character, a scene and a short movement script. You can take it apart to see how the parts are connected. It comes **without animations**, so you need a Motion Database with idle, walking and running clips first. [Get animation clips](./installation.mdx#get-animation-clips) shows two ways to one.
+
+<Clip name="sample" alt="The sample character walks, runs, turns and stops. The pressed keys are shown" />
+
+## Build the sample scene
+
+1. In the Package Manager, select Posefinder, open the **Samples** tab and import **Sample Character**.
+2. If your project has several databases, select the one you want in the Project window. A single one is found without that.
+3. Select **Tools > Posefinder > Build Sample Scene**. The scene is saved as `Assets/Posefinder Sample/Sample Scene.unity`.
+4. Press Play.
+
+## Controls
+
+| Key | Action |
+|---|---|
+| W A S D | Walk |
+| Shift | Run |
+| Tab | [Debug view](../troubleshooting/debug-view.mdx) on or off |
+
+If you press nothing for five seconds, the character follows a square path on its own.
+
+## Fit the speeds to your clips
+
+The character walks at 2 m/s and runs at 5 m/s, like the clips of the Game Animation Sample. If your clips are slower or faster, change **Walk Speed** and **Run Speed** on the **Walker** component. The [coverage chart](../animation-data/coverage.mdx) shows the speeds of your clips.
+
+## Common problems
+
+- **The character stands still, and the screen says that Posefinder contains no animations.** The scene was built without a database, because the project has none or several. Select the character and assign your database to **Motion Database** on its Motion Character.
+- **The character crouches or slides while it should just walk.** The search picks clips that are meant for something else. Give those clips a [tag](../animation-data/tags.mdx) and add it to **Excluded Tags** on the **Walker** component. The tags of the Game Animation Sample are already in that list.
+
+## Script worth reading
+
+`Walker` moves the character and predicts its path. It is an example of a [movement input](../character/movement-input.mdx). To let the character hold or swing something, continue with the [pose layer](../modules/pose-layer/index.mdx).

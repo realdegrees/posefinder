@@ -1,0 +1,96 @@
+---
+title: Movement input
+description: Tell the search where the character is going.
+---
+
+The search compares the path the character is about to take with the paths in the clips. The better you predict that path, the earlier the right start, stop or turn begins.
+
+<Clip name="movement-input" alt="A sudden stop without a movement input on the left and with a predicted path on the right, with the predicted path drawn" />
+
+## Write a movement input
+
+Put a component with `IMotionInput` next to the Motion Character. This one moves a character and predicts it with the same functions, so both always agree:
+
+```csharp title="PlayerMovement.cs"
+using System;
+using Posefinder;
+using Posefinder.Unity;
+using UnityEngine;
+
+public sealed class PlayerMovement : MonoBehaviour, IMotionInput
+{
+    [SerializeField] float acceleration = 20f, turnTime = 0.35f;
+
+    System.Numerics.Vector2 _velocity, _wanted;
+    float _yaw, _turning, _wantedYaw;
+
+    /// <summary>Desired velocity in world space, set by your input code.</summary>
+    public void Move(Vector3 velocity)
+    {
+        _wanted = new System.Numerics.Vector2(velocity.x, velocity.z);
+        if (velocity != Vector3.zero) _wantedYaw = Mathf.Atan2(velocity.x, velocity.z);
+    }
+
+    // Which clips may be selected. The default allows all.
+    public TagFilter Filter => default;
+
+    // Where the character will be in "time" seconds.
+    public RootPose At(float time)
+    {
+        System.Numerics.Vector2 way = Prediction.Constant(_velocity, _wanted, acceleration, time);
+        System.Numerics.Vector3 position = transform.position.ToNumerics();
+        return new RootPose(position + new System.Numerics.Vector3(way.X, 0f, way.Y),
+            Prediction.EasedYaw(_yaw, _turning, _wantedYaw, turnTime, time));
+    }
+
+    void Awake() => _yaw = _wantedYaw = transform.eulerAngles.y * Mathf.Deg2Rad;
+
+    void Update()
+    {
+        float dt = Time.deltaTime;
+        if (dt <= 0f) return;
+        RootPose next = At(dt);
+        System.Numerics.Vector2 change = _wanted - _velocity;
+        float step = acceleration * dt;
+        _velocity = change.Length() <= step ? _wanted : _velocity + System.Numerics.Vector2.Normalize(change) * step;
+        _turning = MathF.IEEERemainder(next.Yaw - _yaw, 2f * MathF.PI) / dt;
+        _yaw = next.Yaw;
+        transform.SetPositionAndRotation(next.Position.ToUnity(), next.Rotation());
+    }
+}
+```
+
+The yaw is in radians and separate from the movement direction. A character that aims while walking sideways returns the aim direction here.
+
+## Show the input in the debug view
+
+The [debug view](../troubleshooting/debug-view.mdx) draws the desired velocity as an arrow. Add this optional member to the class above, so that it shows the real input instead of an estimate:
+
+```csharp
+public System.Numerics.Vector3? DesiredVelocity => new System.Numerics.Vector3(_wanted.X, 0f, _wanted.Y);
+```
+
+It has no effect on the animation.
+
+## Functions that predict movement
+
+| Function | For movement that |
+|---|---|
+| `Prediction.Constant` | speeds up and slows down at a constant rate |
+| `Prediction.Eased` | approaches the desired velocity smoothly |
+| `Prediction.Turning` | follows a curve with a known turning speed |
+| `Prediction.EasedYaw` | turns smoothly toward a direction |
+| `Prediction.TimeToLanding` | falls freely |
+
+If your game has its own movement simulation, run it ahead for `time` seconds instead.
+
+## What happens without a movement input
+
+The path is extended from how the transform moved so far. A start, stop or turn is only noticed once the character already does it: a stop, for example, when it slows down. That is good enough for distant characters, or for those controlled by another player. **Excluded Tags** then keeps clips with certain tags out of the search.
+
+## Common problems
+
+- **The character keeps changing its mind while it starts or stops.** The prediction and the movement use different values, so the predicted path is never the one the character takes. Use the same acceleration and turn time for both, as in the example above.
+- **The animation is offset or turned the wrong way all the time.** The predicted path doesn't begin at the character. `At(0)` has to return its current position and yaw.
+- **Turning clips play while the character faces the camera or the mouse.** The prediction continues the current turn, although nobody knows whether the player will keep turning. Predict only the direction the character faces now or is already turning to.
+- **The character runs on the spot in front of a wall.** The prediction doesn't know that the way is blocked. Predict with the velocity that is really possible there.

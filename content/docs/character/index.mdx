@@ -1,0 +1,62 @@
+---
+title: Motion Character
+description: The component that animates a character from a database.
+---
+
+Add **Motion Character** next to the Animator and assign a **Motion Database**. That is all it needs. The other settings change how the animation follows your game.
+
+## Root Offset: how the visible character catches up
+
+Your game can start, stop and turn a character in an instant. A body can't. With root offset, the visible character is allowed to trail the real position for a moment and then catches up. It gains weight, and the input is not delayed.
+
+<Clip name="root-offset" alt="Three characters with the same sudden turn, a stop from a run and a stop from a walk: with Max Translation 0, with 70 cm and Settle, and with 70 cm and Keep">
+The ring is the visible character, the dot its real position. The limit of 70 cm is higher than the default, so that you can see the difference between the two choices for **After a Stop**.
+</Clip>
+
+The transform always stays at the real position, so collision and gameplay are not affected.
+
+| Setting | What it does | Default |
+|---|---|---|
+| Half-Life | Time in which half of the distance is caught up. Lower is tighter | 0.14 s |
+| Max Translation | How far the visible character may trail. 0 turns it off | 0.45 m |
+| Max Rotation | How far its facing may differ | 60° |
+| Max Height | The same for height, during vaults and climbs | 0.25 m |
+| After a Stop | Where the visible character comes to rest. **Settle** shortens or extends the last steps so that it stops at the real position, or a few centimeters beside it. **Keep** lets it run past and stand there until it moves again | Settle |
+| Unlimited Correction | Catches up as fast as the half-life asks for, even while the character stands. Feet on the ground can then slide a little. When off, it catches up at no more than half the speed of the movement | off |
+
+You can change the limits at any time, for example to tighten them in combat:
+
+```csharp
+character.RootOffset = new RootOffsetSettings(0.08f, 0.15f, 30f);
+
+// The same limits, with the other choice for After a Stop:
+character.RootOffset = new RootOffsetSettings(0.08f, 0.15f, 30f) { AfterStop = StopOffset.Keep };
+```
+
+## Stop Swing: how the body settles after a stop
+
+When a character stops, its body swings past the feet and settles back, as recorded in the clip. **Stop Swing** sets how much of that is kept: 1 is the clip as recorded, 0 stops the body above the root. The setting only moves the body, not the feet.
+
+The default is 1. From code, set `character.StopSwing`.
+
+## Read the current state from code
+
+| Member | What it tells you |
+|---|---|
+| `RenderedRoot` | Position and yaw of the visible character |
+| `Feet` | Whether the left and the right foot touch the ground in the current clip: `LeftContact` and `RightContact` |
+| `Matcher` | The current clip, frame and last search result |
+| `IsPlaying` | Whether a vault, a climb or another [fitted clip](./play-a-clip.mdx#fit-any-clip-to-a-place) is playing |
+| `EventTriggered` | Called when the current clip passes an [event](../animation-data/clip-annotations.mdx) |
+
+In Play Mode, the inspector shows the current clip and the root offset under **Runtime State**.
+
+## Slow down or pause one character
+
+`character.DeltaTime` sets the time step of a single character, for example for slow motion in a replay. 0 holds the pose, and `null` returns to normal time. Clips can't play backwards.
+
+## Common problems
+
+- **Hits miss the visible body.** The visible character trails its transform by up to **Max Translation**, and your hitboxes are on the transform. Put them on the bones, or lower **Max Translation**.
+- **The character glides across the level after a teleport.** Posefinder takes the jump in position for movement. Call `character.NotifyTeleport()` right after you move the character.
+- **The character stops being animated while only its new equipment is in view.** Characters out of view are not animated, and this one doesn't count the equipment as part of itself yet. Call `character.RefreshRenderers()` after adding or removing any.

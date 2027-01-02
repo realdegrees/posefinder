@@ -1,0 +1,64 @@
+---
+title: Shooter
+description: A character that aims with the camera and moves in all directions.
+---
+
+This works for third person, and for the bodies other players see in first person.
+
+<Clip name="aiming" alt="A character carries a bow, a rifle and a pistol in turn and aims each at a moving ball while it walks, crouches and jumps" />
+
+## Clips you need
+
+Loops, starts and stops in **all eight directions** for each speed. This is what a shooter needs most. Look at the [coverage chart](../animation-data/coverage.mdx) before anything else.
+
+## Turn the character to the camera
+
+In the [movement input](../character/movement-input.mdx), take the yaw from the camera instead of the movement direction:
+
+```csharp
+_wantedYaw = camera.transform.eulerAngles.y * Mathf.Deg2Rad;
+```
+
+## Carry and aim the weapon
+
+The carry pose is a [base pose](../modules/pose-layer/index.mdx). Aiming is a clip played on top:
+
+```csharp
+void SetAiming(bool aiming)
+{
+    if (aiming) layer.Play(new LayerPose(aimClip), aimAxis: new AimAxis(muzzle, Vector3.forward));
+    else layer.Stop();
+}
+
+void Update() => layer.AimDirection = camera.transform.forward;
+```
+
+The axis is the direction of the barrel in the space of `muzzle`. More under [Aiming](../modules/pose-layer/aiming.mdx).
+
+## Add the second hand, recoil and head
+
+[Motion Hands](../modules/hands.mdx) keeps the left hand on the weapon, and an [impulse](../modules/hands.mdx#push-the-object-with-an-impulse) adds recoil. [Motion Head Look](../modules/head-look.mdx) turns the head in the direction of the aimed pose:
+
+```csharp
+hands.Hold(rifle, new HeldObject(weight: 0.3f, balance: Vector3.zero, secondGrip: leftGrip));
+headLook.AimWeight = 1f;
+```
+
+By default, the weight has no effect while aiming, so the weapon points exactly at the crosshair.
+
+## Show hits on the body
+
+[Motion Flinch](../modules/flinch.mdx) lets the body give way where a shot hits it.
+
+## Recommended settings
+
+| Setting | Change | Effect |
+|---|---|---|
+| Aim Pose (Locomotion Influence) | Below 0.5 | Steadier weapon |
+| Max Translation (Root Offset) | Below 0.45 m | The visible body stays close to the real position |
+| Aim Half-Life | Above 0 s | The weapon follows the crosshair with a delay and feels heavier |
+| Step Angle | Below 35° | The feet turn sooner while standing |
+
+## Detect hits
+
+If hitboxes sit on the bones and the server decides hits, read [Multiplayer](./multiplayer.mdx#detect-hits-on-a-server) first.

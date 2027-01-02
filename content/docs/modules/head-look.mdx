@@ -1,0 +1,52 @@
+---
+title: Head look
+description: Let a character look at a person, an object or in the direction of the aimed pose.
+---
+
+The module **Motion Head Look** turns the head and neck toward a point, on top of everything else. Your game decides when and where the character looks, the module takes care of the turn there and back. The rest of the body and the pose search are not affected.
+
+<Clip name="head-look" alt="A character walks past a lamp and keeps its head turned to it until the lamp is behind it. An arrow shows where it looks" />
+
+## Look at a target
+
+Add **Motion Head Look** next to the Motion Character and set a target in world space:
+
+```csharp
+var look = GetComponent<MotionHeadLook>();
+
+look.Target = speaker.position;   // in every frame if the target moves
+look.Target = null;               // back to the pose
+```
+
+Aim at the eyes of a person, not at the position of their transform, which is usually on the ground.
+
+## Choose how much the head follows
+
+| Setting | What it does | Default |
+|---|---|---|
+| Weight | How much the head follows the target | 1 |
+| Weight in Actions | The same while an [action](./pose-layer/actions.mdx) plays. Its clip usually turns the head itself | 0.5 |
+| Aim Direction | How much the head looks where an [aimed pose](./pose-layer/aiming.mdx) points, as long as there is no target | 0 |
+
+## Limit how far the head turns
+
+| Setting | What it does | Default |
+|---|---|---|
+| Max Yaw | Largest angle to the side. A target farther around is followed up to this angle | 75° |
+| Max Pitch | Largest angle up and down | 40° |
+| Release Angle | A target farther around than this is let go, and the head returns to the pose | 115° |
+| Half-Life | Time in which half of a turn is covered. Higher is slower | 0.12 s |
+| Neck Share | How much of the turn the neck takes | 0.4 |
+
+From code, the first three are `Weight`, `ActionWeight` and `AimWeight`, and the limits are in `Settings`.
+
+## Works with other modules
+
+- **[Pose layer](./pose-layer/index.mdx)**: with **Aim Direction**, the head follows an [aimed pose](./pose-layer/aiming.mdx) while there is no target. During an [action](./pose-layer/actions.mdx), **Weight in Actions** applies.
+- **[Your own module](./your-own-module.mdx)**: a small version of this one is the example to learn from.
+
+## Common problems
+
+- **The head doesn't move at all.** The target is too far behind the character, beyond **Release Angle**. The head follows again once the target is 10° inside that angle.
+- **The head barely follows during an action.** While an action plays, **Weight in Actions** applies instead of **Weight**. Raise it, if the clip doesn't move the head itself.
+- **The character looks at the floor.** The target is the transform of another character, which is usually at its feet. Use the position of its head or eyes.

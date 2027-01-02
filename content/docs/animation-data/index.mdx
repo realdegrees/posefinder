@@ -1,0 +1,31 @@
+---
+title: Overview
+description: Which clips you need, and how they become a database.
+---
+
+Posefinder comes without animations and can only play movement that is in your clips. More suitable clips help more than any setting.
+
+## Which clips to provide
+
+These clips give good results:
+
+- **Loops**, such as walking and running, in all directions the character can move
+- **Starts and stops** for walking and running
+- **Turns**, both while moving and on the spot
+- **Idles**, in which the character stands
+
+Walking clips alone are enough to start with. Jumps, traversal and [tags](./tags.mdx) are optional.
+
+Add at least one idle, or stop clips that end in a stand. If the database has no clip in which the character stands, the current clip slows to a halt when the character stops, and its pose is held until the character moves again. That can be in the middle of a step.
+
+If your character always faces its movement direction, you need far fewer sideways and backward clips than for a character that strafes.
+
+No clips yet? The [Game Animation Sample](./game-animation-sample.mdx) is free and was recorded for motion matching.
+
+## How clips become a database
+
+1. A [Motion Source](./motion-source.mdx) lists the folders and gives clips their tags.
+2. [Clip annotations](./clip-annotations.mdx) add what can't be read from the file, such as footstep events.
+3. The bake turns the clips into a Motion Database. Its inspector [shows which movements are missing](./coverage.mdx).
+
+One database serves all characters, also those of a different size.

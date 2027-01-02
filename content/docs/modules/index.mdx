@@ -1,0 +1,37 @@
+---
+title: Overview
+description: The built-in modules, what they do, and how to add your own.
+---
+
+A module is an optional part that you add to a character. The modules on this page are built into Posefinder, and you can [write your own](./your-own-module.mdx) in the same way.
+
+Without any module, the character already stands, walks, runs, starts, stops, turns and changes [states](../character/movement-states.mdx) such as crouching. Add a module for everything beyond that. Your game decides when something happens, and the module takes care of the motion.
+
+## Move through the level
+
+| Module | What it does | You add | Your game tells it |
+|---|---|---|---|
+| [Jumps and falls](./jumps-and-falls.mdx) | Plays the takeoff, the fall and a landing that touches the ground in time | **Motion Airborne** | When the character is in the air, and when it will land |
+| [Vaults and climbs](./vaults-and-climbs.mdx) | Picks a move for an obstacle and fits it to the edge | **Motion Traversal** and a **Traversal Set** with the moves | Where the obstacle is, and how high and deep |
+
+Both play clips from your database.
+
+## Add something to the movement
+
+| Module | What it does | You add | Your game tells it |
+|---|---|---|---|
+| [Pose layer](./pose-layer/index.mdx) | Puts poses and clips on top, for carrying, [actions](./pose-layer/actions.mdx) and [aiming](./pose-layer/aiming.mdx) | **Motion Pose Layer** | Which pose or clip to show, and where to aim |
+| [Hands and held objects](./hands.mdx) | Gives an object weight, keeps the second hand on it, and reaches for things | **Motion Hands** | What is held, and what to reach for |
+| [Head look](./head-look.mdx) | Turns the head and neck to a point | **Motion Head Look** | Where to look |
+| [Foot IK](./foot-ik.mdx) | Places the feet on slopes, stairs and uneven ground | **Motion Foot IK** | Nothing. It finds the ground by its colliders |
+| [Hit flinch](./flinch.mdx) | Lets the body give way where it is hit | **Motion Flinch** | Where the hit landed, and how fast it was |
+
+The pose layer uses your own clips, which don't have to be in the database. The others need none.
+
+## Use several modules together
+
+All modules can be combined, and some react to each other. Each page lists how, under **Works with other modules**.
+
+## Write your own module
+
+If nothing here fits, you can add your own behavior in a small component. [Write your own module](./your-own-module.mdx) shows how, with a head that looks at a target as the example.

@@ -1,0 +1,54 @@
+---
+title: Your own character
+description: From a folder of clips to a moving character.
+---
+
+You need a Humanoid model, a folder of clips with root motion, and a script that moves the character. Posefinder comes without animations. If you have no clips yet, [get some first](./installation.mdx#get-animation-clips). The import of the Game Animation Sample also creates the database, so you can skip the first two steps then.
+
+<Steps>
+<Step>
+
+### Create a Motion Source
+
+Select **Assets > Create > Posefinder > Motion Source**. In its inspector:
+
+- **1. Source Model:** the Humanoid model the clips were made for. It does not have to be the character in your game.
+- **2. Clip Folders:** drag in the folders with your clips.
+
+</Step>
+<Step>
+
+### Bake the clips
+
+Press **Bake**. The Motion Database appears next to the source. Select it to see [which speeds and directions your clips cover](../animation-data/coverage.mdx).
+
+</Step>
+<Step>
+
+### Add the character
+
+Add a **Motion Character** component next to the Animator of your character and assign the database to **Motion Database**. Leave the Animator Controller empty: it would have no effect.
+
+</Step>
+<Step>
+
+### Move the character
+
+Move the transform with your own code, for example with a CharacterController, and press Play. The animation follows.
+
+</Step>
+<Step>
+
+### Predict the movement
+
+Without further code, Posefinder guesses the path from how the transform moved so far, so starts, stops and turns come late. Add a [movement input](../character/movement-input.mdx) to fix that. This is the step that improves the result most, and the inspector of the Motion Character reminds you of it.
+
+</Step>
+</Steps>
+
+## Common problems
+
+- **The character slides along in one pose.** The clips contain no movement of the root, so the bake can't tell how fast they walk. For Humanoid clips, open the import settings and turn off **Bake Into Pose** for the root position on XZ.
+- **The inspector says "The Animator requires a Humanoid avatar".** The model of your character is imported with another animation type. In the Rig tab of its import settings, set **Animation Type** to **Humanoid**.
+- **Turns and stops come too late.** Posefinder can only guess where the character is going. Add a [movement input](../character/movement-input.mdx). The inspector of the Motion Character reminds you if it is missing.
+- **The fingers hardly move.** Your skeleton has an extra bone in the palm for each finger, as Unreal's does, and Unity took that bone for the first joint of the finger. Every joint is then off by one. Open **Configure...** in the Rig tab and assign the first real finger joint to **Proximal**, and the next two to **Intermediate** and **Distal**. For the middle finger of Unreal's left hand, these are `middle_01_l`, `middle_02_l` and `middle_03_l`. Do the same for the index, ring and little finger.

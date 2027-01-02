@@ -1,0 +1,44 @@
+---
+title: Use with AI
+description: Give your coding assistant the current documentation.
+---
+
+Assistants often guess the names of classes and settings. Give them these pages, and they work with the real ones.
+
+## Give it one page
+
+Press **Copy page** at the top of a page and paste it into the chat. You get the page as Markdown.
+
+## Give it all pages
+
+| Address | Contains |
+|---|---|
+| [llms.txt](https://realdegrees.github.io/posefinder/llms.txt) | A list of all pages with a link and one sentence each. For assistants that can open links |
+| [llms-full.txt](https://realdegrees.github.io/posefinder/llms-full.txt) | Every page in one file. For assistants that can't |
+
+## Connect it through an MCP server
+
+[GitMCP](https://gitmcp.io) makes these pages available to assistants that support MCP. It is free and needs no account. Add this address as a remote server (HTTP):
+
+```text
+https://realdegrees.gitmcp.io/posefinder
+```
+
+In Claude Code:
+
+```bash
+claude mcp add --transport http posefinder https://realdegrees.gitmcp.io/posefinder
+```
+
+GitMCP is an independent open source project, not part of Posefinder. It receives the questions your assistant sends to it. If it is not available, use the files above.
+
+## Tell it in your project
+
+Coding assistants read a file with instructions from your project, such as `CLAUDE.md` or `AGENTS.md`. Add this line to it:
+
+```text
+This project uses Posefinder for motion matching. Before writing code for it, read
+https://realdegrees.github.io/posefinder/llms.txt and open the pages you need.
+```
+
+The pages describe the package version shown next to the title. If you use another version, tell the assistant.

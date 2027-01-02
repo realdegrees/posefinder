@@ -1,0 +1,65 @@
+---
+title: Speeds
+description: Move the character at any speed with the clips you have.
+---
+
+Your game may move the character at any speed. You don't have to match the speeds of your clips, and walking and running need no tags. Posefinder finds the steady speeds of the clips by itself, selects the clips closest to the speed you want and adapts their steps to it.
+
+<Clip name="any-speed" alt="One character goes from standing to 8 m/s and back to standing, with its speed shown" />
+
+## How a clip is adapted
+
+1. The clip plays faster or slower, up to the **Stretch Range**.
+2. If that is not enough, the steps get longer or shorter, from 0.6 to 1.35 times their length.
+3. If that is still not enough, the clip plays faster or slower beyond the range.
+
+So there is no speed limit. Below your slowest clips and above your fastest, the last step covers the rest.
+
+For example, your clips walk at 2 m/s and run at 5 m/s, and the character moves at 3 m/s. Walking is closer: 3 is 1.5 times 2, but 5 is 1.67 times 3. The walking clips play 11 % faster, with steps 1.35 times as long.
+
+## Steps that match the speed
+
+Without this adaptation, the feet would slide whenever the character moves faster or slower than its clip. It is called **Stride Warping**, is on by default, and also turns the legs up to 40° toward the movement direction.
+
+<Clip name="stride-warping" alt="Two characters run faster than their clip: with sliding feet without stride warping, with matching steps with it" />
+
+The limits for step length and turn are under **Advanced > Stride Warping Limits**. **Min Speed** there is the speed below which steps are not adapted, 0.1 m/s by default.
+
+## Change how clips are adapted
+
+The settings are under **Speed** on the Motion Character.
+
+| Setting | What it does | Default |
+|---|---|---|
+| Stretch Range | How much faster or slower a clip plays before its steps change in length as well | 10 % |
+| Runs From | Speed in m/s from which your clips of the second speed are used, usually running. 0 uses the clips that need the least change | 0 |
+| Sprints From | The same for the third speed, usually sprinting | 0 |
+
+In the example above, the character would still walk at 3 m/s. Set **Runs From** to 3, and it runs from that speed on. Below it, the walking clips are used.
+
+The slowest and fastest speed are not settings. They come from your clips. To see how well your clips fit each speed, open [Covered Speeds](../animation-data/coverage.mdx#see-how-well-they-fit-each-speed).
+
+From code:
+
+```csharp
+StrideWarpSettings warping = character.StrideWarping;
+warping.Range = 0.2f;
+character.StrideWarping = warping;
+
+MatcherSettings search = character.PoseSearch;
+search.RunsFrom = 3f;
+search.SprintsFrom = 6f;
+character.PoseSearch = search;
+```
+
+## When speeds are not adapted
+
+- **Stride Warping** is off, or a [movement state](./movement-states.mdx) turns it off. The closest clips are still selected, but the feet slide.
+- The mode is [Root Motion](./movement-modes.mdx). There, the clips set the speed.
+
+## Common problems
+
+- **Feet slide at every speed.** The steps are not adapted, because **Stride Warping** is off or a [movement state](./movement-states.mdx) turns it off. Turn it on.
+- **Steps look rushed or stretched.** The character moves at a speed that is far from all of your clips, so they are changed a lot. Look the speed up under [Covered Speeds](../animation-data/coverage.mdx#see-how-well-they-fit-each-speed) and add clips for it.
+- **The character walks where it should already run.** The walking clips need less change to reach this speed than the running clips. Set **Runs From** to the speed at which running should start.
+- **Unsuitable clips play while the camera turns.** The predicted path continues the turn of the camera. Predict [only turns you know](./movement-input.mdx#common-problems).

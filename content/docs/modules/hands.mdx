@@ -1,0 +1,115 @@
+---
+title: Hands and held objects
+description: Give a held object weight, keep the second hand on it, and reach for things.
+---
+
+The module **Motion Hands** makes a held object feel real: a heavy one trails behind, the second hand stays on its grip, and a free hand can reach for a point in the world. The [pose layer](./pose-layer/index.mdx) puts the arms into a pose, and Motion Hands then moves the hands. It also works without the pose layer, for example to reach for something.
+
+<Clip name="hands-weight" alt="Two characters start, turn and stop with the same hammer, with Weight 0 and Weight 0.9" />
+
+## Hold an object
+
+1. Add **Motion Hands** next to the Motion Character.
+2. Make the object a child of the hand that leads, for example the right hand bone.
+3. Start the hold from code:
+
+```csharp
+var hands = GetComponent<MotionHands>();
+hands.Hold(hammer, new HeldObject(weight: 0.8f, balance: new Vector3(0f, 0.7f, 0f)), Hands.Right);
+
+// When it is put away:
+hands.Release();
+```
+
+| Value of HeldObject | What it does | Default |
+|---|---|---|
+| Weight | How far the object trails behind on starts, stops and turns. 0 has no effect | required |
+| Balance | The balance point, in the space of the object. Near the head for a hammer, in the middle for a box | required |
+| Swing | How far the object swings past its place before it comes to rest | 0.3 |
+| Two Handed | The second hand moves along with the object | off |
+| Second Grip | Where the second hand holds the object | none |
+
+## Hold an object with both hands
+
+Create an empty child of the object where the second hand belongs, and pass it as the second grip:
+
+```csharp
+hands.Hold(rifle, new HeldObject(weight: 0.3f, balance: Vector3.zero, secondGrip: leftGrip));
+```
+
+The grip sets the position and rotation of the **hand bone**, not of the palm. Without a second grip, `twoHanded: true` keeps the second hand where the pose has it. The hand lets go when it can't reach the object.
+
+A box works the same way: a base pose holds the arms, the box is a child of one hand, and the other hand has a second grip.
+
+<Clip name="hands-box" alt="A character carries a box with both hands while it starts, turns and stops" />
+
+## Hold an object more firmly
+
+The inspector has these settings twice, for the **Base Pose** and for the **Aimed Pose**:
+
+| Setting | What it does | Base Pose | Aimed Pose |
+|---|---|---|---|
+| Anchor | What the object keeps its place to | Pose | Pose |
+| Steadiness | How much of the hand movement relative to the anchor is removed, such as steps and breathing | 0 | 0 |
+| Firmness | At 1, the weight has no effect, and an aimed object points exactly where you aim | 0 | 1 |
+
+| Anchor | The object follows |
+|---|---|
+| Pose | every movement of the hands in the clip |
+| Body | the character only, without steps and breathing |
+| Shoulders | the torso, but not the arms |
+| Aim | the aim direction, at the height of the shoulders |
+
+If your pose already moves the arms together with the torso, **Shoulders** looks the same as **Pose**.
+
+From code, set `hands.CarryStyle` and `hands.AimStyle`. Changes are blended.
+
+## Push the object with an impulse
+
+`HandOffset` moves the held object to the right, up and forward in meters. `HandRotation` turns it, in degrees: a positive x points it down, a positive y to the right, and a positive z tilts it to the left. Both are relative to the aim direction, or to the character if it does not aim. Use them for a short impulse, for example when something hits the object. Set them in every frame:
+
+```csharp
+Vector3 _impulse;
+
+public void Push() => _impulse = new Vector3(0f, 0.01f, -0.05f);
+
+void Update()
+{
+    _impulse = Vector3.Lerp(_impulse, Vector3.zero, 1f - Mathf.Exp(-12f * Time.deltaTime));
+    hands.HandOffset = _impulse;
+}
+```
+
+The same values can draw the object in near a wall.
+
+## Reach for something with a free hand
+
+```csharp
+hands.Reach(Hands.Left, handle.position, handle.rotation);
+
+if (hands.HasReached(Hands.Left)) OpenDoor();
+
+// Back to the pose:
+hands.LetGo(Hands.Left);
+```
+
+Call `Reach` in every frame if the target or the character moves. The rotation is that of the hand bone. Leave it out to keep the one of the pose.
+
+<Clip name="hands-reach" alt="A character reaches for the handle of a glass door with its left hand, pushes the door open, walks through and lets go" />
+
+## Works with other modules
+
+- **[Pose layer](./pose-layer/index.mdx)** puts the arms and fingers where the object is held. While it shows an [aimed pose](./pose-layer/aiming.mdx), the settings for the **Aimed Pose** apply.
+- **[Hit flinch](./flinch.mdx)** moves the object along with the body, and the second hand stays on it.
+
+## What your game decides
+
+Which object is held or reached for, when, and what an impulse looks like.
+
+## Common problems
+
+- **The object stays in the air.** It is not attached to the leading hand. Make it a child of the hand you pass as `lead`.
+- **An error says "One hand has to lead".** You passed `Hands.Both`. Pass `Hands.Left` or `Hands.Right`. The other hand follows through the second grip.
+- **The object shows no weight.** **Firmness** is 1, which is the default while aiming, so lower it for the aimed pose. During the time set with [`StabilizeHands`](./pose-layer/actions.mdx#keep-the-hands-on-the-path-of-the-clip), held objects never show their weight.
+- **The held object moves along when the character reaches for something.** The hand that reaches is the one that holds the object. Reach with the other hand.
+- **The fingers don't close around the object.** Motion Hands only moves the hands. The fingers come from your clip, so use one with closed fingers and a [mask](./pose-layer/pose-masks.mdx) that includes them.

@@ -1,0 +1,122 @@
+---
+title: Vaults and climbs
+description: Play a vault or climb that fits the obstacle, without markers in the level.
+---
+
+Your game finds an obstacle and passes its height and depth. The module **Motion Traversal** picks a suitable move and bends its path so that hands and feet meet the edge. The path only bends while neither hands nor feet touch anything.
+
+<Clip name="traversal" alt="A character vaults three walls, each higher than the last, and climbs onto a high block, with the fitted path drawn" />
+
+## Set up the moves
+
+1. Give your traversal clips a [tag](../animation-data/tags.mdx#tag-clips-with-rules), for example `climb`, and keep them out of the normal search with `None` in your [filter](../animation-data/tags.mdx#ask-for-tags-in-your-code).
+2. Select **Assets > Create > Posefinder > Traversal Set** and assign the database of the character. This asset holds your list of moves.
+3. Press **Add Move** and unfold it. Choose the type, enter the obstacle sizes it suits, and add its clips. Variants of the same move, for example two ways to vault a low wall, belong into one move.
+4. Press **Measure Clips**. It finds the obstacle, the contact times and the hands in each clip.
+
+For the clips of the [Game Animation Sample](../animation-data/game-animation-sample.mdx), press **Add Game Animation Sample Moves** instead of steps 3 and 4.
+
+Check your list under **Selection Preview** of the asset: set an obstacle and see which move is chosen.
+
+Then add the component **Motion Traversal** next to the Motion Character and assign the asset to **Moves**. Several characters can share one set.
+
+## Start a move
+
+```csharp
+var traversal = GetComponent<MotionTraversal>();
+
+var obstacle = new Obstacle(front: front.ToNumerics(), yaw, height, depth);
+if (!traversal.Begin(obstacle, speed, leave: speed)) Jump();
+```
+
+| Value | Meaning |
+|---|---|
+| `front` | A point on the front of the obstacle, at the height of the ground before it |
+| `yaw` | Direction into the obstacle, in radians |
+| `height`, `depth` | Size of the obstacle in meters |
+| `speed`, `leave` | Speed before and after the move, in m/s |
+
+`Begin` returns `false` if no move fits. `character.IsPlaying` is true until the move is done. A good distance to start from is `TraversalPlanner.Reach(speed)`, 0.6 m when standing and 1.6 m from 4 m/s on.
+
+## Which clip is played
+
+First, the size of the obstacle and the speed of the character decide which moves are possible. A move covers speeds up to 25 % below and above its **Approach Speed**. If none covers the current speed, the nearest one is used.
+
+From all clips of these moves, Posefinder plays the one that best fits the current pose and the movement before and after the obstacle. It doesn't repeat the same motion if another one fits about as well. Two settings control this:
+
+| Setting | What it does | Default |
+|---|---|---|
+| Repetition Cost | How much worse another clip may fit and still be played instead of a repetition. 0 turns this off | 16 |
+| Motion | Set for each clip. Clips with the same entry count as one motion, for example the same vault with the other foot first | empty: a motion of its own |
+
+**Add Game Animation Sample Moves** fills in **Motion** for you.
+
+## Settings of a move
+
+| Setting | What it does |
+|---|---|
+| Type | **Over the obstacle** lands behind it, **Onto the obstacle** stays on top |
+| Obstacle Height, Obstacle Depth | Sizes the move is used for |
+| Approach Speed | Speed the clips were recorded at, in m/s |
+
+## How fast a move may play
+
+A move that starts close to the obstacle has less distance to cover, and one that starts far away has more. The clip plays slower or faster to fit, so the character keeps its speed and isn't pulled toward the obstacle. A move over an obstacle keeps one even pace until the landing. This applies when the [clip moves the character](#choose-whether-the-clip-or-your-game-moves-the-character). **Pace** in the Traversal Set limits it for all moves:
+
+| Setting | What it does | Default |
+|---|---|---|
+| Min Rate | How slowly a clip may play. 1 is its recorded speed | 0.6 |
+| Max Rate | How fast it may play | 1.6 |
+| Max Rise | A clip is not sped up beyond this upward speed of the body. 0 sets no limit | 10 m/s |
+
+A character that is faster than all your moves gets the fastest one, sped up as far as it takes, even beyond **Max Rate**.
+
+Start the move before the character touches the obstacle. A character that already stands against it waits there until its feet are up, and no rate changes that.
+
+## Catch an edge in the air
+
+A wall can be too high from the ground and still be within reach from a jump. Pass `airborne: true` when the character is in the air:
+
+```csharp
+if (airborne.IsAirborne && edgeIsWithinReach)
+    traversal.Begin(obstacle, speed, leave: speed, airborne: true);
+```
+
+The height of the edge above the feet then counts as the height of the obstacle. The clip starts at the moment in which it hangs as far below the edge as your character does, and this height counts more than the speed. Your game decides when an edge is within reach, `edgeIsWithinReach` in the example.
+
+## Vault while holding something
+
+```csharp
+traversal.Begin(obstacle, speed, speed, free: Hands.Left);
+```
+
+Only moves that need nothing but the left hand are chosen, and the [pose layer](./pose-layer/index.mdx) keeps the right arm. Without `free`, a move may use both hands. The pose layer then lets go of the arms the move needs, and the base pose returns afterwards.
+
+## End a move early
+
+Call `character.Stop()`, for example when the player turns back. On the ground, the character simply moves on. In the air, it needs the module [Jumps and falls](./jumps-and-falls.mdx): report the fall [as for a jump](./jumps-and-falls.mdx#set-up-jumps) in the same step, and the character lets go, falls and lands with a landing clip. Without the module, it can take any pose in the air, even a crouched one.
+
+Your game decides when a move may be ended.
+
+## Choose whether the clip or your game moves the character
+
+- `PathTiming.Clip`, the default: the clip moves the transform. Pause your own movement while `character.IsPlaying`.
+- `PathTiming.Simulation`: your game moves the transform, and the clip follows its position. Use this in [multiplayer](../guides/multiplayer.mdx).
+
+## Works with other modules
+
+- **[Jumps and falls](./jumps-and-falls.mdx)** tell you when the character is in the air and can catch an edge.
+- **[Pose layer](./pose-layer/index.mdx)** leaves the arms to the move, or keeps one of them, as [described above](#vault-while-holding-something).
+- **[Hit flinch](./flinch.mdx)** works during a move, but is weaker.
+- **[Foot IK](./foot-ik.mdx)** pauses during a move, because the clip already fits the obstacle.
+
+If your game plays the clips itself, `traversal.Moves.TryPlan(...)` selects the clip and its path without playing them.
+
+To fit a clip that has nothing to do with obstacles, see [Play a clip yourself](../character/play-a-clip.mdx#fit-any-clip-to-a-place).
+
+## Common problems
+
+- **Begin always returns false.** No move fits the obstacle, the Traversal Set uses another database than the character, or **Moves** of the component is empty. Compare the databases, then enter the size of the obstacle under **Selection Preview** to see which move is chosen.
+- **The character jitters or is held back during a move.** The clip and your own code both move the transform. Pause your movement while `character.IsPlaying`, or use `PathTiming.Simulation`.
+- **The hands miss the edge.** The height is measured from `front`, and that point is too high or too low. Put it on the ground before the obstacle, not on its edge.
+- **The inspector says "The clips cannot be measured".** Measuring reads the original clips, not the database. The Motion Source and the clip files have to be in the project.

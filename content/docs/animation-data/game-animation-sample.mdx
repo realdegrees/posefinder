@@ -1,0 +1,39 @@
+---
+title: Game Animation Sample
+description: Import several hundred free clips recorded for motion matching.
+---
+
+Epic's Game Animation Sample contains walking, running, sprinting and crouching in all directions, with starts, stops and turns, plus slides, jumps, vaults and climbs. Posefinder includes a tool that exports the clips from your own copy.
+
+The clips are not part of this package. They are subject to the [Fab Standard License](https://www.fab.com/eula), which allows use in private and commercial projects, also outside Unreal Engine, but not passing the clips on by themselves. Keep them, and databases baked from them, out of public repositories.
+
+## What you need for the import
+
+- The sample, downloaded with the Epic Games Launcher
+- Unreal Engine in the version the sample was made for. It runs in the background for the export only
+- About 25 GB of free disk space in addition to Unreal Engine, and about 10 GB of free memory
+
+## Import the clips
+
+1. In the Epic Games Launcher, open **Fab** and add the [Game Animation Sample](https://www.fab.com/listings/880e319a-a59e-4ed2-b268-b32dac7fa016) to your library.
+2. Select **Create Project** and wait for the download. If there are several versions, take the one that matches your Unreal Engine.
+3. In Unity, select **Tools > Posefinder > Import Game Animation Sample Clips** and choose the project folder of the sample.
+4. Choose the **Clip Categories** you need and press **Export and Import**. The first start of Unreal Engine takes several minutes. You can cancel and continue later.
+5. Press **Bake Motion Database**. This creates the source model, a Motion Source with tag rules, and the database.
+
+Assign the database to the Motion Character of any Humanoid character.
+
+## Tags the import creates
+
+`idle`, `idle break`, `walk`, `run`, `sprint`, `crouch`, `moving`, `stopping`, `slide`, `out of slide`, `airborne`, `heavy` and `climb`.
+
+`idle break` marks idles that are meant to play once, such as looking around or stretching. [Leave them out of the search](./tags.mdx#idles-that-play-once) and start them yourself.
+
+## Tips
+
+- Foot contacts, footstep events and the moments the search must not start in are imported too. They are stored as [clip annotations](./clip-annotations.mdx) next to each clip.
+- The clips were made for Epic's mannequin. Unity transfers them to your Humanoid character. Epic's character is not imported. The simple figure that the import creates from basic shapes only serves to bake the clips.
+- After the bake, you can [delete the clips from the project](./motion-source.mdx#can-i-delete-the-source-clips).
+- The clips run forward at 5 m/s and walk at 2 m/s. Other speeds work too: the steps are [adapted to them](../character/speeds.mdx).
+- Under **Advanced**, **All Styles** exports every movement style instead of the neutral one only.
+- If Unreal Engine is not found, the window names the version it needs. You can choose its folder under **Advanced**.

@@ -1,0 +1,21 @@
+@import 'tailwindcss';
+@import 'fumadocs-ui/css/neutral.css';
+@import 'fumadocs-ui/css/preset.css';
+
+html {
+  scrollbar-gutter: stable;
+}
+
+html > body[data-scroll-locked] {
+  margin-right: 0px !important;
+  --removed-body-scroll-bar-size: 0px !important;
+}
+
+/* The blue of the selected clip in the debug view. */
+:root {
+  --color-fd-primary: #1877c9;
+}
+
+.dark {
+  --color-fd-primary: #4aa3ee;
+}

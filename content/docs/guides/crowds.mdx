@@ -1,0 +1,39 @@
+---
+title: Crowds
+description: Animate many characters at once.
+---
+
+Searches of all characters are collected and run together, and all share one database. A hundred characters work without changes. For more, or on weaker hardware, save where nobody looks.
+
+<Clip name="guide-crowd" alt="A hundred characters start to run, turn and stop" />
+
+## What Posefinder already saves
+
+- Characters no camera sees are not animated.
+- Searches are spread over several frames.
+
+## Update distant characters less often
+
+```csharp
+float distance = Vector3.Distance(character.transform.position, camera.transform.position);
+character.PoseInterval = distance < 20f ? 1 : distance < 40f ? 2 : 3;
+```
+
+1 updates every frame, 2 every second frame, and so on. 0 pauses the character.
+
+If your game already decides in which frames a character is animated, set `character.SkipPose` in the others. The skipped time is part of the next update.
+
+## More ways to save time
+
+- **Search Interval:** 0.2 s instead of 0.1 s for characters in the background.
+- **No pose layer** on characters that hold nothing.
+- **Smaller database:** fewer clips, or a lower frame rate in the [Motion Source](../animation-data/motion-source.mdx#advanced-settings).
+
+## Memory
+
+A database with 780 clips and 88,611 poses at 30 frames per second takes 35 MB. All characters share it.
+
+## Common problems
+
+- **The frame rate is lower than expected.** You may be measuring with the [debug view](../troubleshooting/debug-view.mdx#common-problems) on, which costs time itself. Turn it off before you measure.
+- **Characters outside the view still cost time.** They keep advancing if something listens to `EventTriggered`, or if they use the mode **Root Motion** or **Blended**. In both cases your game depends on it. Remove the listener or use the mode **Simulation** where you don't need it.

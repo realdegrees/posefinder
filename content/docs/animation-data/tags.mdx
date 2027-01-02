@@ -1,0 +1,62 @@
+---
+title: Tags
+description: Label clips, so that your game can decide which ones may play.
+---
+
+A tag is a word of your choice on a clip, or on part of one, such as `crouch` or `carry`. The search normally looks at all clips. With tags, you tell it which ones to use or to leave out. Walking and running need no tags, because Posefinder recognizes their [speeds](../character/speeds.mdx) by itself.
+
+## What tags are used for
+
+| Use | How |
+|---|---|
+| Crouching, crawling, carrying and other states | The [movement state](../character/movement-states.mdx) asks for the tag |
+| Jumps, falls and landings | [Motion Airborne](../modules/jumps-and-falls.mdx) finds its clips by the tag `airborne`, and heavy landings by `heavy` |
+| Clips that only play when you start them, such as [vaults](../modules/vaults-and-climbs.mdx) or [single clips](../character/play-a-clip.mdx) | The tag keeps them out of the search |
+| Poses on top that depend on the state | A [base pose](../modules/pose-layer/base-poses.mdx#use-several-base-poses) is only used while its tag is asked for |
+| Checking your clips | The [coverage charts](./coverage.mdx) can show a single tag |
+
+## Tag clips with rules
+
+Rules are part of the [Motion Source](./motion-source.mdx). A rule gives tags to all clips whose asset path contains one of its terms:
+
+| Include | Exclude | Tags |
+|---|---|---|
+| `/Crouch/` | | `crouch` |
+| `/Jump/` | | `airborne` |
+| `_Heavy` | | `heavy` |
+| `_Idle_Break` | | `idle break` |
+
+Separate several terms or tags with commas. An empty **Include** applies the rule to every clip. Upper and lower case don't matter in terms, but they do in tags. Bake again after a change.
+
+To tag only part of a clip, use a **Tag Range** in the [Clip Annotations](./clip-annotations.mdx) window.
+
+## Ask for tags in your code
+
+The **filter** of your [movement input](../character/movement-input.mdx) says which clips the search may select. This one leaves out every clip with the tag `idle break`:
+
+```csharp
+[SerializeField] MotionDatabase database;
+ulong _idleBreak;
+
+void Start() => _idleBreak = database.Tags("idle break");
+
+public TagFilter Filter => new TagFilter { None = _idleBreak };
+```
+
+| Field | Clips must have |
+|---|---|
+| `All` | all of these tags |
+| `Any` | at least one of these tags |
+| `None` | none of these tags |
+
+The fields can be combined, and `database.Tags("a", "b")` puts several tags into one. A character without a movement input has the list **Excluded Tags** in the inspector instead.
+
+## Idles that play once
+
+Give idles in which the character looks around or stretches a tag of their own, for example `idle break`, and leave it out as shown above. Otherwise the search may enter one in the middle, and the character suddenly stands there with its head turned. [Play such a clip yourself](../character/play-a-clip.mdx) after the character has been standing for a while.
+
+## Common problems
+
+- **The Console says that the database "does not contain the tag".** Your code asks for a tag that no baked clip has. Check the spelling, including upper and lower case, and bake again.
+- **The character keeps its old movement, or freezes, after the filter changes.** No clip has the tags you ask for, so the search finds nothing new. Look up the tag in the [coverage chart](./coverage.mdx), and check your rules.
+- **The bake stops with "A database supports at most 57 tags".** Your rules and annotations use more different tags than [fit](../troubleshooting/limits.mdx). Merge tags that are always used together into one.

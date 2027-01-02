@@ -1,0 +1,33 @@
+---
+title: Introduction
+description: What Posefinder does, and which page to open next.
+---
+
+Posefinder animates Humanoid characters by **motion matching**. You bake your animation clips into a database. While the game runs, a search picks the recorded moment that best fits the character's pose and its predicted path, and blends to it. There is no state machine and no blend tree to maintain.
+
+<Callout title="Posefinder comes without animations" type="warn">
+A character only moves once you bring in clips: [your own](./animation-data/index.mdx), or those of Epic's free [Game Animation Sample](./animation-data/game-animation-sample.mdx), for which an import tool is included. The videos in this wiki show characters with the animations of the Game Animation Sample.
+</Callout>
+
+## The four parts of Posefinder
+
+| Part | What it is |
+|---|---|
+| **Motion Source** | An asset that lists your clips and their tags. You bake it |
+| **Motion Database** | The result of the bake, shared by all characters |
+| **Motion Character** | The component that animates a character from a database |
+| **Movement input** | Your code. It says where the character will be in the next second |
+
+Everything else is an optional [module](./modules/index.mdx): jumps and falls, vaults and climbs, feet on slopes and stairs, poses on top, held objects, head look and hit flinch.
+
+## Which page to open next
+
+- **New here:** [install the package](./getting-started/installation.mdx), [get animation clips](./getting-started/installation.mdx#get-animation-clips), [try the sample](./getting-started/sample.mdx), then [set up your own character](./getting-started/your-character.mdx).
+- **Building a specific game:** [third person](./guides/third-person.mdx), [shooter](./guides/shooter.mdx), [multiplayer](./guides/multiplayer.mdx) or [crowds](./guides/crowds.mdx).
+- **Looking for one feature:** the [modules](./modules/index.mdx).
+- **Something looks wrong:** the [debug view](./troubleshooting/debug-view.mdx) and [problems and fixes](./troubleshooting/index.mdx).
+- **Extending the package:** [write your own module](./modules/your-own-module.mdx).
+
+## What your game has to do itself
+
+Posefinder does not move the character through the level or detect obstacles. Your game does that and passes the results on. [Limits](./troubleshooting/limits.mdx) has the full list.

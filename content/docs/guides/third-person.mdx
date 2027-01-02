@@ -1,0 +1,85 @@
+---
+title: Third person
+description: A character that turns into its movement, crouches, jumps and vaults.
+---
+
+The character faces where it runs. This needs the fewest clips and is the best place to start.
+
+<Clip name="guide-third-person" alt="A character controlled in third person, with the pressed keys shown. It runs away from the camera, to the side, toward the camera and to the other side. Then the player turns the camera while the character runs, sprints and stops" />
+
+## Components on the character
+
+- Animator without a controller
+- **Motion Character** with your database, in the mode **Simulation**
+- **Motion Airborne**, if it jumps
+- Your movement script, with [IMotionInput](../character/movement-input.mdx)
+
+## Clips you need
+
+Forward loops for each speed, starts, stops, and turns to both sides. Sideways and backward clips only for moments in which the character does not face its movement.
+
+## Turn the input into movement
+
+Make the input relative to the camera and pass it to `PlayerMovement` from the [movement input](../character/movement-input.mdx) page:
+
+```csharp
+Vector3 forward = Vector3.ProjectOnPlane(camera.transform.forward, Vector3.up).normalized;
+Vector3 direction = Quaternion.LookRotation(forward) * new Vector3(input.x, 0f, input.y);
+movement.Move(Vector3.ClampMagnitude(direction, 1f) * (isSprinting ? 7f : 5f));
+```
+
+`camera` is the camera of the player, `input` the stick or the W A S D keys. Call this in every frame.
+
+Any speed works. [Covered Speeds](../animation-data/coverage.mdx#see-how-well-they-fit-each-speed) shows which ones your clips reach with little change.
+
+## Let the player turn the camera
+
+Only the player turns this camera. It follows the position of the character, but not its direction, so the character runs to the side or toward the camera without the view swinging around:
+
+```csharp title="OrbitCamera.cs"
+using UnityEngine;
+
+public sealed class OrbitCamera : MonoBehaviour
+{
+    [SerializeField] Transform target;
+    [SerializeField] float distance = 4f, height = 1.5f, sensitivity = 0.1f, smoothTime = 0.1f;
+    float _yaw, _pitch = 15f;
+    Vector3 _followed, _speed;
+
+    /// <summary>Mouse movement since the last frame, in pixels, passed on by your input code.</summary>
+    public void Look(Vector2 mouse)
+    {
+        _yaw += mouse.x * sensitivity;
+        _pitch = Mathf.Clamp(_pitch - mouse.y * sensitivity, -30f, 70f);
+    }
+
+    void Start()
+    {
+        _yaw = target.eulerAngles.y;
+        _followed = target.position;
+    }
+
+    void LateUpdate()
+    {
+        _followed = Vector3.SmoothDamp(_followed, target.position, ref _speed, smoothTime);
+        Quaternion turn = Quaternion.Euler(_pitch, _yaw, 0f);
+        transform.SetPositionAndRotation(_followed + Vector3.up * height - turn * Vector3.forward * distance, turn);
+    }
+}
+```
+
+Put it on the camera and set **Target** to the character. It has no collision with walls. A Cinemachine camera works just as well, as long as it doesn't turn with the character.
+
+
+## Add crouching, jumping and vaulting
+
+1. **Crouch:** a [movement state](../character/movement-states.mdx) with the tag `crouch`.
+2. **Jump:** report the state to [Motion Airborne](../modules/jumps-and-falls.mdx).
+3. **Vault:** look for an obstacle ahead with rays at several heights, measure its height and depth, and call [Begin](../modules/vaults-and-climbs.mdx#start-a-move).
+
+## Make the movement heavier or snappier
+
+| Goal | Change |
+|---|---|
+| Heavier | More **Max Translation** and a longer **Half-Life** in [Root Offset](../character/index.mdx#root-offset-how-the-visible-character-catches-up), lower acceleration |
+| Snappier | Less of both, higher acceleration |

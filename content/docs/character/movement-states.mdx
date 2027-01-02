@@ -1,0 +1,46 @@
+---
+title: Movement states
+description: Crouch, crawl, hover or carry, with tags instead of a state machine.
+---
+
+A state is a [tag](../animation-data/tags.mdx) on your clips. Your [movement input](./movement-input.mdx) asks for it, and the search only selects clips that have it. Any name works.
+
+<Clip name="movement-states" alt="A running character crouches and rises again. The label shows the tag the movement input asks for" />
+
+## Add a state
+
+1. Give the clips a tag, for example `crouch`, with a [tag rule](../animation-data/tags.mdx#tag-clips-with-rules).
+2. Ask for it in the movement input:
+
+```csharp
+[SerializeField] MotionDatabase database;
+ulong _crouch;
+public bool IsCrouching { get; set; }
+
+void Start() => _crouch = database.Tags("crouch");
+
+public TagFilter Filter => IsCrouching
+    ? new TagFilter { All = _crouch }
+    : new TagFilter { None = _crouch };
+```
+
+`All` uses only the clips with the tag, `None` only the others. [Tags](../animation-data/tags.mdx#ask-for-tags-in-your-code) lists what else a filter can do.
+
+## Turn off corrections in a state
+
+Some corrections assume a character on its feet. List the states that need fewer under **Movement States** on the Motion Character:
+
+| Tags | Disabled | Why |
+|---|---|---|
+| `prone` | Stride Warping | The character crawls |
+| `hover` | Stride Warping | The feet don't touch the ground |
+
+States without an entry use all corrections. To switch a correction off regardless of the state, set `character.DisabledFeatures`.
+
+Two modules have a list like this of their own: **No Hip Twist Tags** of the [pose layer](../modules/pose-layer/aiming.mdx#settings) and **Excluded Tags** of [foot IK](../modules/foot-ik.mdx#leave-the-feet-alone-in-some-states).
+
+## Common problems
+
+- **The character keeps its old movement, or freezes, after changing its state.** No clip has the tags you ask for, so the search finds nothing new. Look up the tag in the [coverage chart](../animation-data/coverage.mdx), and check your [tag rules](../animation-data/tags.mdx#tag-clips-with-rules).
+- **An entry under Movement States has no effect.** An entry only applies while the filter requires its tag. Ask for the tag with `All` or `Any`. Leaving out other tags with `None` is not enough.
+

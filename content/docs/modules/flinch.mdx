@@ -1,0 +1,94 @@
+---
+title: Hit flinch
+description: Let a character flinch where it is hit, in any pose and while moving.
+---
+
+The module **Motion Flinch** pushes the body at the point where it is hit and lets it spring back. The whole body takes part: strongest at the point of impact, and less the farther away a joint is. It needs no clips and works on top of everything the character is doing. The feet stay on the ground or finish their step.
+
+<Clip name="hit-flinch" alt="Two characters stand and run side by side while balls hit them on the chest, head, shoulder, stomach, back, hip and legs. Without the module nothing happens, with Motion Flinch the body gives way at each hit and comes back" />
+
+## Make a character flinch
+
+1. Add **Motion Flinch** next to the Motion Character.
+2. Enter Play Mode and press the buttons under **Test Hit From** in the inspector to see what it does.
+3. Call `Hit` from your code whenever the character is hit. Here, a ray hits a collider on one of its bones:
+
+```csharp
+if (Physics.Raycast(ray, out RaycastHit hit))
+{
+    MotionFlinch flinch = hit.collider.GetComponentInParent<MotionFlinch>();
+    if (flinch != null) flinch.Hit(hit.point, ray.direction * bulletSpeed);
+}
+```
+
+`Hit` takes two values in world space:
+
+| Value | What it decides |
+|---|---|
+| `point` | Which part of the body gives way the most |
+| `velocity` | The direction in which the body is pushed. Its length is the speed of the hit in m/s and decides how hard |
+
+The same call looks different depending on where it lands:
+
+| Hit on | What the body does |
+|---|---|
+| Head | The head goes first, the torso follows a little |
+| Chest | The torso goes back, the head nods and the knees give |
+| Shoulder | The torso twists |
+| Stomach | The body folds over the hit |
+| Hip or leg | The hips go along, and a knee that is hit from behind buckles |
+
+## Make every hit equally strong
+
+If the speed should make no difference in your game, always pass the same one:
+
+```csharp
+flinch.Hit(point, direction.normalized * flinch.Settings.FullSpeed);
+```
+
+**Strength** then decides how hard every hit is.
+
+## Settings
+
+| Setting | What it does | Default |
+|---|---|---|
+| Strength | How far a hit at **Full Speed** moves the body at the point of impact. 0.08 to 0.12 m suits small hits, 0.25 to 0.35 m hard ones | 0.25 m |
+| Full Speed | The speed at which a hit has its full strength. Half the speed is half the flinch, and more speed is more, up to **Max Offset** | 10 m/s |
+| Spread | The distance from the point of impact at which the effect is half as strong. Small values move only the part that is hit, large ones the whole body | 0.25 m |
+| Max Offset | The limit, also for several hits in a row. They get close to it, but never past it | 0.35 m |
+| Recovery | Time until the flinch is over | 0.4 s |
+| Held Objects Follow | How much a hand that holds an object goes along with the flinch. At 0 the object keeps its place, and the body gives way behind it | 1 |
+| Action Hands Follow | The same for the hands during an action or an aimed pose. At 0 a strike or a shot goes where it was aimed, at 1 it is thrown off | 0 |
+| Weight in Actions | How much of the flinch is left during an [action](./pose-layer/actions.mdx), an [aimed pose](./pose-layer/aiming.mdx) or a [vault or climb](./vaults-and-climbs.mdx) | 0.5 |
+
+## Choose whether a hit disturbs the hands
+
+By default, a carried object moves along with the body, but a strike or a shot still goes where it was aimed. Change that with **Held Objects Follow** and **Action Hands Follow**. If both apply to a hand, the action decides.
+
+<Clip name="flinch-hands" alt="Balls hit two characters that aim a rifle at a target. With Action Hands Follow 0 the line of aim stays on the target, with 1 it jumps off and comes back" />
+
+If your game plays actions without the [pose layer](./pose-layer/index.mdx), set `flinch.ActionHands` to the hands that are busy.
+
+## What happens in special cases
+
+- **Several hits** add up, each in its own direction. Hits from opposite sides cancel each other out.
+- **Fast bullets** all have the same effect, because with the default values **Max Offset** is already reached at 14 m/s.
+- **Hitboxes on the bones** move along with the flinch. In [multiplayer](../guides/multiplayer.mdx#detect-hits-on-a-server), a server that checks hits on bones needs to call `Hit` as well, with the same values.
+
+## Works with other modules
+
+- **[Hands and held objects](./hands.mdx)**: a held object moves along, unless you lower **Held Objects Follow**. A second hand stays on it as far as the arm reaches.
+- **[Aiming](./pose-layer/aiming.mdx)**: an aimed object stays on its target while the body gives way. If a hit should throw off the aim, raise **Action Hands Follow**.
+- **[Actions](./pose-layer/actions.mdx)** and **[vaults and climbs](./vaults-and-climbs.mdx)** continue, with a weaker flinch on top.
+
+## What your game decides
+
+When a character is hit, and what else happens then. The character isn't pushed away and doesn't take a step back. Actions and movement continue. If a hit should interrupt an action, stop it in your code.
+
+## Common problems
+
+- **The flinch is hardly visible.** The speed you pass is far below **Full Speed**, for example because you pass a direction with a length of 1. Multiply it by the speed of the hit, or by `flinch.Settings.FullSpeed`.
+- **Only a small part of the body moves.** **Spread** is too small. Raise it to take more of the body along.
+- **The character bends toward the hit.** The velocity points the wrong way. It has to be the direction in which the hit travels, not the direction back to the attacker.
+- **A hit on the leg from ahead shows little.** This is intended, because the foot stays on the ground.
+- **The flinch is weaker while aiming or swinging.** **Weight in Actions** reduces it. Set it to 1 for the full strength.

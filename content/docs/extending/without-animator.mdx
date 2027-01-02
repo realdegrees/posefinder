@@ -1,0 +1,53 @@
+---
+title: Without an Animator
+description: Evaluate the pose in your own jobs.
+---
+
+Most games don't need this page. It is for games that compute the final pose of their characters themselves, for example for very large crowds with an animation system of their own.
+
+## Create the character without an Animator
+
+Give the character a rig **before** the database, or while the component is disabled. No animation graph is created then.
+
+```csharp
+character.Rig = rig;              // your IPoseRig
+character.SetDatabase(database);
+```
+
+`IPoseRig` has two members:
+
+| Member | Return |
+|---|---|
+| `HumanScale` | `Animator.humanScale` of the avatar |
+| `PositionOf(bone)` | Position of a bone in the last rendered pose, relative to the transform of the character |
+
+## Read the pose in a job
+
+After `MotionGroup.Step`, pass `character.PoseAccess` to a job. It can be compiled with Burst:
+
+```csharp
+float* muscles = stackalloc float[PoseAccess.MuscleCount];
+if (access.TryEvaluate(muscles, out HumanoidPose pose))
+{
+    // Convert the muscle values to the bones of your own pose here.
+    access.MoveFeet(ref legs);    // your ILegPose
+}
+```
+
+The muscle values have the order of `MuscleHandle.GetMuscleHandles`. They don't include [stride warping](../character/speeds.mdx). `MoveFeet` adds it. Call it once per step, even if you turned stride warping off: it also keeps the feet in place during transitions and with a reduced [Stop Swing](../character/index.mdx#stop-swing-how-the-body-settles-after-a-stop). `ILegPose` reads and writes the pelvis, thighs, shins and feet in world space. Implement it in a struct.
+
+## Compare your pose with the Animator
+
+While you build your own evaluation, you can run it next to the Animator and compare both. `PoseStateCopy` takes a copy of the state, so that they don't get in each other's way:
+
+```csharp
+PoseAccess access = copy.Take(character);   // after MotionGroup.Step, before the Animator runs
+```
+
+Keep one `PoseStateCopy` per character and call `Dispose` when you no longer need it. The access is valid until the next `Take`.
+
+## What does not work without an Animator
+
+- **Modules that change the pose:** the [pose layer](../modules/pose-layer/index.mdx), [hands](../modules/hands.mdx), [foot IK](../modules/foot-ik.mdx), [hit flinch](../modules/flinch.mdx), torso offsets and your own animation jobs need the Animator. [Jumps](../modules/jumps-and-falls.mdx) and [vaults](../modules/vaults-and-climbs.mdx) work without it. [Head look](../modules/head-look.mdx) still calculates where to look. Read it from `State` and turn the head yourself.
+- **One thread per character:** only one thread may evaluate a character at a time, and not during `MotionGroup.Step`.
+- **Lifetime:** `PoseAccess` is valid until the character is disabled or gets another database.

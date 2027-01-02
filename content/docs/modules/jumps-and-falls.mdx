@@ -1,0 +1,74 @@
+---
+title: Jumps and falls
+description: Land in time, from any height.
+---
+
+Your game moves the character through the air. The module **Motion Airborne** plays the matching takeoff and starts the landing clip so that its first contact meets the ground.
+
+<Clip name="jumps" alt="A character jumps on the spot, jumps while running, and steps off a low and a high edge, with a heavy landing after the high one" />
+
+## Set up jumps
+
+1. Tag your jump, fall and landing clips `airborne`. While **Motion Airborne** is on the character, the normal search leaves them out.
+2. Add **Motion Airborne** next to the Motion Character.
+3. Report the state in every step:
+
+```csharp
+airborne.IsAirborne = !isGrounded;
+airborne.TimeToLanding = Prediction.TimeToLanding(heightAboveGround, verticalVelocity, gravity);
+```
+
+If you don't know the height, leave `TimeToLanding` alone. The landing clip then starts at the moment of contact.
+
+`airborne.HeightAfter(time)` returns how much the height will have changed after a time in seconds. Add it to the height in your [movement input](../character/movement-input.mdx), so that the predicted path follows the jump.
+
+## Which clips you need
+
+The clips are sorted by their foot contacts, not by their names:
+
+| Clip | Recognized by |
+|---|---|
+| Jump | Leaves the ground and rises |
+| Fall off a ledge | Leaves the ground without rising |
+| Fall loop, for long falls | No contact at all |
+| Landing | Touches the ground after being in the air |
+
+One clip can contain both a takeoff and a landing.
+
+## Play other landings after high falls
+
+**Impacts** lists landings with their own clips:
+
+| Setting | What it does | Default |
+|---|---|---|
+| Tag | Tag of the landing clips | `heavy` |
+| Min Speed | Used from this falling speed on | 9 m/s |
+| Recovery | How long the landing plays before the search may interrupt it | 0.35 s |
+
+Order them from the lowest to the highest speed.
+
+## Use other jump clips while carrying something
+
+```csharp
+airborne.Filter = new TagFilter { All = database.Tags("carry") };
+```
+
+If no clip meets the filter, it is ignored.
+
+## Settings
+
+| Setting | What it does | Default |
+|---|---|---|
+| Airborne Tag | The tag of your jump, fall and landing clips | `airborne` |
+| Impacts | [Other landings after high falls](#play-other-landings-after-high-falls) | one entry, `heavy` |
+
+## Works with other modules
+
+- **[Vaults and climbs](./vaults-and-climbs.mdx#catch-an-edge-in-the-air)** can catch an edge in the air.
+- **[Aiming](./pose-layer/aiming.mdx)** keeps working in the air. The feet don't step around until the character lands.
+
+## Common problems
+
+- **The jump animation starts late.** Your game reports the jump one step too late. Set `IsAirborne` in the same step in which the character leaves the ground, before the animation is updated.
+- **The landing starts too early or too late on slopes.** The height was measured straight below the character, but it lands farther ahead. Measure it at the place where the character will land.
+- **The character falls for a moment on small steps.** Your ground check loses the ground for a few frames. Report a fall only after the character has been without ground for a moment.

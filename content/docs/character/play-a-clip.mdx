@@ -1,0 +1,40 @@
+---
+title: Play a clip yourself
+description: Start one clip of the database, and let it end at an exact place.
+---
+
+Normally the search chooses every clip. You can also choose one yourself, for example an idle in which the character stretches, or sitting down on a bench. For jumps, vaults and things the character does with its arms, use a [module](../modules/index.mdx) instead.
+
+## Start a clip
+
+The clip has to be in the Motion Database:
+
+```csharp
+foreach (ClipRange clip in database.Data.Database.Clips)
+    if (clip.Name == "Idle_Stretch") character.Play(clip.Start, clip.End - 1);
+```
+
+After its last frame, the search continues from the current pose. To end it earlier, for example when the player moves, call `character.Stop()`.
+
+Give such clips a [tag](../animation-data/tags.mdx) and exclude it in the [filter](../animation-data/tags.mdx#ask-for-tags-in-your-code) of your movement input, so that the search doesn't pick them on its own.
+
+## Fit any clip to a place
+
+A clip can also end at an exact place, for example so that a character sits down on a bench. Say where the character should be at certain frames of the clip:
+
+```csharp
+// clip is a ClipRange from database.Data.Database.Clips.
+RootPose[] recorded = database.Data.Root[clip.Start..clip.End];
+var fitted = new WarpedPath(recorded, new[]
+{
+    new WarpMark(0, character.RenderedRoot),
+    new WarpMark(seatedFrame, new RootPose(seat.position.ToNumerics(), seatYaw)),
+});
+character.Play(clip.Start, clip.End - 1, fitted, PathTiming.Clip);
+```
+
+Frames count from the start of the clip, and the yaw is in radians. After the last mark, the recorded path continues. A third value for `WarpMark` sets the first frame that may be bent, for example the one in which the feet leave the ground.
+
+After the last frame, the pose search continues, and the character would get up again. To keep it seated, tag your sitting clips, for example `sitting`, and let the [filter](../animation-data/tags.mdx#ask-for-tags-in-your-code) of your movement input ask for this tag until the character should get up.
+
+With `PathTiming.Clip`, the clip moves the character. With `PathTiming.Simulation`, [your game does](../modules/vaults-and-climbs.mdx#choose-whether-the-clip-or-your-game-moves-the-character). `character.IsPlaying` is true while a fitted clip plays.

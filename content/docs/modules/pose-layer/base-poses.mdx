@@ -1,0 +1,78 @@
+---
+title: Base poses
+description: Hold something while the character moves.
+---
+
+A base pose is the pose a character keeps while nothing else plays, such as carrying a torch. The legs keep moving with the pose search.
+
+## Set up a base pose
+
+1. Add **Motion Pose Layer** next to the Motion Character. It starts with two **Base Poses**: one for standing, one for moving.
+2. Assign your pose to **Clip** of the first entry. A clip with a single frame is enough. The second entry uses the same clip as long as its own is empty.
+3. Press Play. The arms hold the pose, and the legs keep following the search.
+
+The clip doesn't have to be in the Motion Database. Poses for holding things don't come with the package, so make your own or use one you already have.
+
+## Use several base poses
+
+The base pose is active whenever no other clip plays. The list can hold several, and the **last entry whose conditions are met** is used. Put the general entry first and special cases below it.
+
+| Setting | What it does |
+|---|---|
+| Clip | The pose. Empty uses the clip of the first entry |
+| Mask | [How much each bone follows it](./pose-masks.mdx) |
+| Min Speed | Used from this speed on, in m/s. 0 is every speed |
+| Tags | Only used while the movement input asks for one of these [tags](../../animation-data/tags.mdx) |
+
+By default the torso follows the pose while standing, and only the arms do from 0.6 m/s on. That keeps the run natural.
+
+## Hold a pose more steadily
+
+If a held object tilts with every step, raise the weight of the arm in the [mask](./pose-masks.mdx) first. Three more settings of each base pose decide how firmly it is held:
+
+| Setting | What it does | Default |
+|---|---|---|
+| Steadiness | Keeps steps and breathing away from the torso. 1 holds it still, for example while aiming | 0 |
+| Keep Hands | The hands keep the angle to the lower arm they have in the clip, even if the [mask](./pose-masks.mdx) lets the arms swing. A held object then swings with the lower arm, but the hand movement of the steps doesn't turn it | off |
+| Hand Motion | Where that angle comes from: 1 is the clip of this entry, 0 the first frame of the first entry | 1 |
+
+<Clip name="steady-hold" alt="Two characters run side by side with a torch: with Steadiness 0, the torso turns with each step, with Steadiness 1, it stays calm" />
+
+## Change the base pose from code
+
+```csharp
+var layer = GetComponent<MotionPoseLayer>();
+
+// One pose for everything, for example after switching the held object.
+layer.SetBasePose(new LayerPose(carryPose, carryMask));
+
+// Or several with conditions.
+layer.SetBasePoses(new[]
+{
+    new BasePose(carryPose, standingMask),
+    new BasePose(carryPose, movingMask, minSpeed: 0.6f),
+    new BasePose(crouchedPose, carryMask, tags: "crouch"),
+    new BasePose(heldAim, carryMask, tags: "aiming", steadiness: 1f, keepHandAngle: true),
+});
+```
+
+Changes are blended over 0.2 s unless you pass another `blendTime`. `layer.Suspended = true` turns the layer off for a while.
+
+## Settings
+
+These apply to all base poses. The settings of a single one are explained above.
+
+| Setting | What it does | Default |
+|---|---|---|
+| Locomotion Influence: Base Pose | How much steps and breathing still move the torso under the pose. 0 looks stiff | 0.65 |
+| Move Speed | From this speed on, the character counts as moving, for the base pose and for [actions](./actions.mdx) | 0.6 m/s |
+| Stand Speed | Below this speed, it counts as standing again | 0.3 m/s |
+
+**Move Speed** and **Stand Speed** are under **Advanced**.
+
+## Common problems
+
+- **The character shows a different base pose than you expect.** If several entries of the **Base Poses** list fit at the moment, the lowest one is used. For example, a normal pose at the bottom hides the crouched pose above it, even while the character crouches. Put the normal pose at the top and special ones, such as crouching, below it.
+- **A pose with tags is never used.** The entry only applies while the movement input asks for its tag with `All` or `Any`. Check your [filter](../../animation-data/tags.mdx#ask-for-tags-in-your-code).
+- **The game hitches when a clip is used for the first time.** Each clip is analyzed once, which takes 1 to 2 ms. Do that during loading with `layer.Preload(clips)`.
+- **The held object floats beside the hand.** It is not attached to a hand bone. If your clip moves a separate attachment bone, add that bone to the [mask](./pose-masks.mdx#bones-outside-the-humanoid-skeleton).

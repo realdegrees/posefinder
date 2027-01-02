@@ -1,0 +1,30 @@
+---
+title: Search tuning
+description: Make the animation calmer or more responsive.
+---
+
+The defaults suit most characters. Change them only after checking the clips and the [movement input](./movement-input.mdx), and watch the [debug view](../troubleshooting/debug-view.mdx) while you do. The settings are under **Advanced** on the Motion Character.
+
+| Setting | What it does | Default |
+|---|---|---|
+| Search Interval | Time between two searches | 0.1 s |
+| Continuing Pose Bias | How much better another moment has to be before the search leaves the current clip | 0.3 |
+| Blend Time | Length of the transition to a new clip | 0.3 s |
+| Reselect History | Recently played moments of the current clip are not selected again for this long | 1 s |
+| Pose Jump Threshold | Moments of the current clip closer ahead than this are not selected | 0.2 s |
+| Trajectory Tolerance | A change of the predicted path by this distance triggers a search at once | 0.5 m |
+
+## Which setting to change
+
+| You see | Try |
+|---|---|
+| The character keeps switching between clips | Raise **Continuing Pose Bias** |
+| The character reacts late to input | Lower **Trajectory Tolerance**, then **Search Interval** |
+| Transitions between clips are visible | Raise **Blend Time** |
+| The motion looks blurry and floating | Lower **Blend Time** |
+
+Which clips are used for a speed is set under [Speeds](./speeds.mdx).
+
+To change what the search compares, edit the weights of the [Motion Source](../animation-data/motion-source.mdx#advanced-settings) and bake again.
+
+At runtime, assign all settings together through `character.PoseSearch`.

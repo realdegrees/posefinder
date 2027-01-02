@@ -1,0 +1,39 @@
+---
+title: Clip annotations
+description: Tag parts of a clip, add events and correct foot contacts.
+---
+
+Some things can't be read from a file name. The **Clip Annotations** window adds them on a timeline.
+
+<Clip name="clip-annotations" alt="The Clip Annotations window: scrubbing through a clip, dragging the end of a tag range, adding a footstep event and saving" />
+
+## Open a clip in the window
+
+Select **Window > Posefinder > Clip Annotations**, then select a clip in the Project window. Clicking a clip in the list of a Motion Database opens it as well.
+
+## What you can add
+
+| Section | Use it for |
+|---|---|
+| **Tag Ranges** | Tags for part of a clip, for example only the seconds in which the character crouches |
+| **Excluded from Search** | Moments the search should never start in, such as the wind-up of a jump |
+| **Foot Contacts** | Replaces the detected contacts if a jump or landing is not recognized |
+| **Events** | Named moments, such as footsteps |
+
+Drag a bar to move it, or its ends to resize it. Press **Save**, then bake the Motion Source again.
+
+Annotations are stored next to the clip as `<clip>.motion.json`. Commit that file together with the clip.
+
+## React to events in your code
+
+```csharp
+GetComponent<MotionCharacter>().EventTriggered += name =>
+{
+    if (name == "footstep") PlayFootstep();
+};
+```
+
+## Common problems
+
+- **My annotations have no effect in the game.** They only reach the database when it is baked. Press **Save**, then **Bake** on the Motion Source.
+- **A jump or landing is not recognized after I corrected the contacts of one foot.** With **Override the contacts detected during the bake** turned on, your contacts replace the detected ones of both feet. Add the contacts of the left and the right foot.
