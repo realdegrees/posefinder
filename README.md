@@ -74,7 +74,7 @@ You need Unity 6 with the Built-in or Universal Render Pipeline, and a Humanoid 
 **1. Install the package.** In the Package Manager, select **+ > Install package from git URL**:
 
 ```
-https://github.com/realdegrees/posefinder.git#v0.3.0
+https://github.com/realdegrees/posefinder.git#v0.3.1
 ```
 
 **2. Bring in animation clips.** Posefinder comes without any. Use your own, or [import Epic's free Game Animation Sample](https://realdegrees.github.io/posefinder/docs/animation-data/game-animation-sample/) with the included tool. The films on this page show its clips.

@@ -234,6 +234,21 @@ public unsafe class PoseTests
         Assert.That(PathPace.Rate(0.3f, 1f, 0f, 0f, 0f, settings), Is.EqualTo(1f));
     }
 
+    [TestCase(3f, 1.25f), TestCase(4.8f, 1.5f), TestCase(2f, 1f)]
+    public void Clip_is_not_accelerated_beyond_the_speed_of_the_character(float speed, float expected)
+        => Assert.That(PathPace.Rate(1f, 1f, speed, speed * 0.5f, 0f, new PathPaceSettings(0.6f, 1.5f, 0f), speed / 2.4f), Is.EqualTo(expected).Within(1e-4f));
+
+    [Test]
+    public void Pause_of_a_clip_is_not_made_up_for()
+    {
+        // The clip hangs for half a second and moves on at 3 metres a second.
+        var path = new RootPose[46];
+        for (int i = 0; i <= 45; i++) path[i] = new RootPose(new Vector3(0f, 0f, 0.1f * Math.Max(0, i - 15)), 0f);
+        var warped = new WarpedPath(path, new[] { new WarpMark(0, default), new WarpMark(20, path[20]), new WarpMark(40, path[40]) });
+        warped.MeetSpeeds(30f, 3.6f, 3.6f, 45, PathPaceSettings.Default, true);
+        for (float frame = 16f; frame <= 39f; frame++) Assert.That(3f * warped.Rate(frame), Is.LessThanOrEqualTo(3.6f + 0.05f), $"frame {frame}");
+    }
+
     /// <summary>Runs at 0.1 m per frame with a pause of ten frames.</summary>
     static WarpedPath RunStandRun()
     {

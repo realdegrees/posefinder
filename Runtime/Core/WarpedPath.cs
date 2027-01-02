@@ -98,10 +98,12 @@ namespace Posefinder
             int from = FitsFrom(first + 1), to = _marks[last].Frame;
             // The speeds at both ends are the captured ones, except where the character enters and leaves the clip.
             float before = first == 0 && enter > 0f ? enter : Captured(from, -1), after = last == _marks.Length - 1 && leave > 0f ? MathF.Min(Captured(to, 1), leave) : Captured(to, 1);
-            float way = 0f, rise = 0f;
+            float way = 0f, rise = 0f, fastest = 0f, character = MathF.Max(enter, leave);
+            int moment = Math.Min((int)MathF.Max(1f, 0.1f * frameRate), to - from);
             for (int i = first + 1, at = from; i <= last; at = _marks[i++].Frame) way += Flat(AtFrame(_marks[i].Frame).Position - AtFrame(at).Position);
             for (int frame = from; frame < to; frame++) rise = MathF.Max(rise, (AtFrame(frame + 1).Position.Y - AtFrame(frame).Position.Y) * frameRate);
-            return PathPace.Rate((to - from) / frameRate, way, before, after, rise, settings);
+            for (int frame = from; frame + moment <= to; frame++) fastest = MathF.Max(fastest, Flat(AtFrame(frame + moment).Position - AtFrame(frame).Position) * frameRate / moment);
+            return PathPace.Rate((to - from) / frameRate, way, before, after, rise, settings, character > 0f && fastest > 0f ? character / fastest : float.PositiveInfinity);
 
             float Captured(int frame, int way)
             {

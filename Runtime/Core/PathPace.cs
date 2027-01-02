@@ -33,12 +33,15 @@ namespace Posefinder
         /// <param name="enter">Horizontal speed of the character before it in metres per second.</param>
         /// <param name="leave">Horizontal speed after it in metres per second.</param>
         /// <param name="rise">Fastest upward movement on the warped path at the captured rate in metres per second.</param>
-        public static float Rate(float seconds, float way, float enter, float leave, float rise, in PathPaceSettings settings)
+        /// <param name="most">Rate at which the clip is as fast as the character in its fastest moment. It is not accelerated beyond it, so a part in which it stands still is
+        /// not made up for in the rest.</param>
+        public static float Rate(float seconds, float way, float enter, float leave, float rise, in PathPaceSettings settings, float most = float.PositiveInfinity)
         {
             float mean = (enter + leave) * 0.5f;
             if (seconds <= 0f || mean <= 0f) return 1f;
             float rate = way * settings.MaxRate > seconds * mean ? seconds * mean / way : settings.MaxRate;
-            // A clip that already rises faster than the limit keeps its captured rate.
+            // A clip that already moves or rises faster than the limit keeps its captured rate.
+            if (rate > 1f && rate > most) rate = MathF.Max(1f, most);
             if (settings.MaxRise > 0f && rate > 1f && rise * rate > settings.MaxRise) rate = MathF.Max(1f, settings.MaxRise / rise);
             return MathF.Max(rate, settings.MinRate);
         }
